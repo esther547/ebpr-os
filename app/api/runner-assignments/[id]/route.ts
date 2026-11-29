@@ -12,6 +12,7 @@ import { isEmailConfigured, sendEmail } from "@/lib/email";
 import { COMPANION_ROLES } from "@/lib/companions";
 import { reassignAfterTimeChange } from "@/lib/runner-assign";
 import { notifyRunnerOfChanges, notifyRunnersOpenActivity, snapshotSelect } from "@/lib/runner-notify";
+import { buildRunnerInvite } from "@/lib/runner-calendar";
 import { dayKeyInTz, tzMidnight, weekStartKey } from "@/components/runners/miami-time";
 
 export const dynamic = "force-dynamic";
@@ -226,7 +227,9 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
       .catch(() => undefined);
     const runner = await db.user.findUnique({ where: { id: existing.runnerId }, select: { email: true, isActive: true } });
     if (runner?.isActive && isEmailConfigured()) {
-      await sendEmail({ to: runner.email, subject: `Pauta eliminada: ${existing.eventName} · ${when}`, html: `<p>${user.name} quitó del horario la pauta <strong>${existing.eventName}</strong> (${when}).</p>`, text: `Pauta eliminada: ${existing.eventName} (${when}).` }).catch(() => undefined);
+      // A team member who carried it also gets it taken off their Google Calendar.
+      const invite = snap ? await buildRunnerInvite(existing.runnerId, snap, "CANCEL").catch(() => null) : null;
+      await sendEmail({ to: runner.email, subject: `Pauta eliminada: ${existing.eventName} · ${when}`, html: `<p>${user.name} quitó del horario la pauta <strong>${existing.eventName}</strong> (${when}).</p>`, text: `Pauta eliminada: ${existing.eventName} (${when}).`, icalEvent: invite ?? undefined }).catch(() => undefined);
     }
   }
   await db.activityLog.create({ data: { userId: user.id, clientId: existing.clientId, action: "agenda_item_deleted", description: `Eliminó "${existing.eventName}" del horario de runners` } }).catch(() => undefined);

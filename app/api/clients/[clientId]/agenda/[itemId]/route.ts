@@ -10,7 +10,7 @@ import { mergeInternalNotes, splitClientNotes } from "@/lib/client-safe-notes";
 import { miamiWeekOf } from "@/app/api/deliverables/_lib/agenda-sync";
 import { z } from "zod";
 import { reassignAfterTimeChange } from "@/lib/runner-assign";
-import { notifyRunnerOfChanges, notifyRunnersOpenActivity, snapshotSelect } from "@/lib/runner-notify";
+import { cancelRunnerCalendar, notifyRunnerOfChanges, notifyRunnersOpenActivity, snapshotSelect } from "@/lib/runner-notify";
 import { checkClientDate, dayKeyOf } from "@/lib/client-availability";
 
 /** "YYYY-MM-DD" -> noon UTC so the calendar day is stable in every timezone. */
@@ -213,6 +213,8 @@ export async function DELETE(
     if (others === 0) await db.deliverable.delete({ where: { id: existing.deliverableId } }).catch((err) => console.error("delete linked goal:", err));
   }
   if (snap) await notifyClientPautaRemoved(snap).catch((err) => console.error("notifyClientPautaRemoved:", err));
+  // A team member who was its runner: off their Google Calendar.
+  if (snap?.runnerId) await cancelRunnerCalendar(snap.runnerId, snap, "Pauta eliminada").catch(() => false);
 
 
   return NextResponse.json({ success: true });

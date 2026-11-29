@@ -48,6 +48,7 @@ export async function sendEmail({
   attachments,
   fromName,
   cc,
+  icalEvent,
 }: {
   to: string | string[];
   /** Hidden recipients (press-release distribution). */
@@ -61,6 +62,8 @@ export async function sendEmail({
   /** Display name of the sender (the address is always the Gmail account). */
   fromName?: string;
   cc?: string[];
+  /** A calendar invitation (or its cancellation) carried by the message: Google Calendar adds / updates / removes the event. */
+  icalEvent?: { method: "REQUEST" | "CANCEL"; content: string };
 }): Promise<boolean> {
   const transporter = await getTransporter();
   if (!transporter) {
@@ -85,6 +88,7 @@ export async function sendEmail({
       html,
       text: text || subject,
       attachments: attachments?.length ? attachments : undefined,
+      icalEvent: icalEvent ? { method: icalEvent.method, content: icalEvent.content, filename: "invite.ics" } : undefined,
     });
     return true;
   } catch (err) {

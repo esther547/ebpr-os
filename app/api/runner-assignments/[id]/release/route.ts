@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canManageRunners } from "@/lib/permissions";
 import { autoAssignRunners } from "@/lib/runner-assign";
-import { notifyRunnerAssigned, notifyRunnersOpenActivity, notifyTeamRunnerReleased } from "@/lib/runner-notify";
+import { cancelRunnerCalendar, notifyRunnerAssigned, notifyRunnersOpenActivity, notifyTeamRunnerReleased, snapshotAssignment } from "@/lib/runner-notify";
 import { dayKeyInTz } from "@/components/runners/miami-time";
 
 const bodySchema = z.object({ reason: z.string().trim().max(1000).optional().nullable() });
@@ -36,6 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const { clientId, eventName } = a;
   const stamp = dayKeyInTz(new Date());
   const line = `${released.name} no puede asistir (${stamp})${reason ? `: ${reason}` : ""}`;
+  const snap = await snapshotAssignment(a.id);
   await db.runnerAssignment.update({
     where: { id: a.id },
     data: {
@@ -54,6 +55,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       metadata: { assignmentId: a.id, runnerId: released.id, reason },
     },
   }).catch(() => undefined);
+
+  // A team member who steps down: off their Google Calendar.
+  if (snap) await cancelRunnerCalendar(released.id, snap, "Ya no llevas esta pauta").catch(() => false);
 
   // Someone else available? Never the runner who just stepped down.
   let replacement: { name: string } | null = null;

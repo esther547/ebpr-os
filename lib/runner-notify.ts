@@ -7,6 +7,7 @@
  */
 import { db } from "@/lib/db";
 import { isEmailConfigured, sendEmail } from "@/lib/email";
+import { buildRunnerInvite, type RunnerInvite } from "@/lib/runner-calendar";
 
 export const APP_URL = "https://os.ebpublicrelations.com";
 
@@ -94,13 +95,28 @@ function wrap(title: string, body: string, link: string): string {
 </div></body></html>`;
 }
 
-async function sendToRunner(runnerId: string, subject: string, title: string, message: string, html: string, link: string) {
+async function sendToRunner(runnerId: string, subject: string, title: string, message: string, html: string, link: string, invite?: RunnerInvite | null) {
   const runner = await db.user.findUnique({ where: { id: runnerId }, select: { email: true, name: true, isActive: true } });
   if (!runner) return;
   await db.notification.create({ data: { userId: runnerId, type: "runner_agenda", title, message, link } }).catch(() => undefined);
   if (isEmailConfigured() && runner.isActive) {
-    await sendEmail({ to: runner.email, subject, html, text: `${title}\n${message}\n${APP_URL}${link}` }).catch(() => undefined);
+    await sendEmail({ to: runner.email, subject, html, text: `${title}\n${message}\n${APP_URL}${link}`, icalEvent: invite ?? undefined }).catch(() => undefined);
   }
+}
+
+/**
+ * A team member no longer carries this pauta (someone else took it, it was left without runner, or it was removed):
+ * their Google Calendar entry is cancelled. Hired runners (no calendar invitations) get nothing from here.
+ */
+export async function cancelRunnerCalendar(runnerId: string | null | undefined, a: AssignmentSnapshot, reason = "Ya no llevas esta pauta"): Promise<boolean> {
+  if (!runnerId || !isEmailConfigured()) return false;
+  const invite = await buildRunnerInvite(runnerId, a, "CANCEL").catch(() => null);
+  if (!invite) return false;
+  const runner = await db.user.findUnique({ where: { id: runnerId }, select: { email: true } });
+  if (!runner) return false;
+  const client = await clientName(a.clientId);
+  const html = wrap(reason, `<p style="font-size:14px;margin:0 0 16px">${esc(reason)}. Se quitó de tu Google Calendar:</p>${detailsHtml(a, client)}`, `${APP_URL}/runners/schedule`);
+  return sendEmail({ to: runner.email, subject: `${reason}: ${a.eventName}${client ? ` (${client})` : ""} · ${fmtDay(a.eventDate)}`, html, text: `${reason}: ${a.eventName}${client ? ` (${client})` : ""} · ${fmtDay(a.eventDate)}`, icalEvent: invite }).catch(() => false);
 }
 
 /** "Te asignaron a…": the runner now carries this pauta. */
@@ -112,7 +128,9 @@ export async function notifyRunnerAssigned(assignmentId: string): Promise<void> 
   const title = `Nueva pauta: ${a.eventName}`;
   const message = `${client ? client + " · " : ""}${fmtDay(a.eventDate)}${a.eventTime ? ` · ${fmtTime(a.eventTime)}` : ""}`;
   const html = wrap("Te asignaron una pauta", `<p style="font-size:14px;margin:0 0 16px">Quedaste como runner de esta actividad:</p>${detailsHtml(a, client)}`, `${APP_URL}${link}`);
-  await sendToRunner(a.runnerId, `Te asignaron: ${a.eventName}${client ? ` (${client})` : ""} · ${fmtDay(a.eventDate)}`, title, message, html, link);
+  // Team members acting as runner get it straight in their Google Calendar (the email carries the invitation).
+  const invite = await buildRunnerInvite(a.runnerId, a, "REQUEST").catch(() => null);
+  await sendToRunner(a.runnerId, `Te asignaron: ${a.eventName}${client ? ` (${client})` : ""} · ${fmtDay(a.eventDate)}`, title, message, html, link, invite);
 }
 
 /**
@@ -122,6 +140,8 @@ export async function notifyRunnerAssigned(assignmentId: string): Promise<void> 
 export async function notifyRunnerOfChanges(before: AssignmentSnapshot, actorName?: string): Promise<{ notified: boolean; changes: string[] }> {
   const after = await snapshotAssignment(before.id);
   if (!after) return { notified: false, changes: [] };
+  // Whoever carried it before and no longer does: off their calendar.
+  if (before.runnerId && before.runnerId !== after.runnerId) await cancelRunnerCalendar(before.runnerId, before).catch(() => false);
   if (after.runnerId && after.runnerId !== before.runnerId) {
     await notifyRunnerAssigned(after.id);
     return { notified: true, changes: ["runner"] };
@@ -141,7 +161,9 @@ export async function notifyRunnerOfChanges(before: AssignmentSnapshot, actorNam
      <p style="font-size:13px;color:#6b7280;margin:0 0 10px">Cómo queda ahora:</p>${detailsHtml(after, client)}`,
     `${APP_URL}${link}`
   );
-  await sendToRunner(after.runnerId, `${cancelled ? "Cancelada" : "Cambio"}: ${after.eventName}${client ? ` (${client})` : ""} · ${fmtDay(after.eventDate)}`, title, message, html, link);
+  // Same calendar entry, new version (or its cancellation).
+  const invite = await buildRunnerInvite(after.runnerId, after, cancelled ? "CANCEL" : "REQUEST").catch(() => null);
+  await sendToRunner(after.runnerId, `${cancelled ? "Cancelada" : "Cambio"}: ${after.eventName}${client ? ` (${client})` : ""} · ${fmtDay(after.eventDate)}`, title, message, html, link, invite);
   return { notified: true, changes };
 }
 
