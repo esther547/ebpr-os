@@ -1,7 +1,9 @@
 /**
  * Several clients at the same event (Billboard, Premios, a party…) are still one pauta per client — each
  * client's agenda, goals and doc need their own row — but the runners' schedule shows the EVENT once with
- * the clients that go, one runner covers them all, and date/time/venue edits propagate (Esther, Oct 12 2026).
+ * the clients that go and each one's runner, and date/time/venue edits propagate (Esther, Oct 12 2026; cards were
+ * split per pauta on Nov 4 and merged again on Nov 29 2026, now only for same day + same name: see
+ * components/runners/event-grouping.ts).
  * Rows linked by `eventGroupId`; rows nobody linked yet are grouped on the fly by day + venue/name.
  */
 import { randomUUID } from "crypto";
@@ -28,6 +30,9 @@ export function sameEvent(a: { eventDate: Date; eventTime?: Date | null; venueNa
   const va = words(a.venueName).slice(0, 3).join(" "), vb = words(b.venueName).slice(0, 3).join(" ");
   const generic = (v: string) => !v || GENERIC_VENUES.has(v) || [...GENERIC_VENUES].some((g) => v.startsWith(g + " "));
   if (va && vb && !generic(va) && !generic(vb) && va === vb && Math.abs(timeOf(a) - timeOf(b)) <= 90 * 60_000) return true;
+  // The very same name on the same day is the same event, however short the name ("Billboard").
+  const na = norm(a.eventName).replace(/ /g, ""), nb = norm(b.eventName).replace(/ /g, "");
+  if (na && na === nb) return true;
   const wa = new Set(words(a.eventName)), wb = new Set(words(b.eventName));
   if (!wa.size || !wb.size) return false;
   const common = [...wa].filter((w) => wb.has(w)).length;

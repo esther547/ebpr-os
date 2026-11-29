@@ -11,7 +11,7 @@ import { Badge, statusTone, humanize } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
 import { addDaysKey, formatDayKey, formatInTz } from "@/components/runners/miami-time";
-import { groupByEvent } from "./event-grouping";
+import { groupByEvent, memberLines } from "./event-grouping";
 
 export type ScheduleItem = {
   id: string;
@@ -53,22 +53,28 @@ export function MyScheduleView({
   showRunner?: boolean;
 }) {
   const [completeAssignment, setCompleteAssignment] = useState<ScheduleItem | null>(null);
-  const [releaseAssignment, setReleaseAssignment] = useState<ScheduleItem | null>(null);
+  // Stepping down from an event with several clients takes the runner off every one of them.
+  const [releaseAssignment, setReleaseAssignment] = useState<{ a: ScheduleItem; ids: string[] } | null>(null);
   const { toast } = useToast();
   const router = useRouter();
 
   // "I can't attend": the runner steps down; the team is told and another runner is looked for.
-  async function releaseMe(id: string, reason?: string): Promise<boolean> {
+  async function releaseMe(ids: string[], reason?: string): Promise<boolean> {
     try {
-      const res = await fetch(`/api/runner-assignments/${id}/release`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast({ title: typeof data?.error === "string" ? data.error : "Could not update", variant: "error" });
-        return false;
+      let data: { data?: { replacement?: string } } = {};
+      for (const id of ids) {
+        const res = await fetch(`/api/runner-assignments/${id}/release`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        });
+        data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const error = (data as { error?: unknown }).error;
+          toast({ title: typeof error === "string" ? error : "Could not update", variant: "error" });
+          router.refresh();
+          return false;
+        }
       }
       setReleaseAssignment(null);
       toast({
@@ -153,7 +159,7 @@ export function MyScheduleView({
               </div>
 
               <div className="space-y-3">
-                {groupByEvent(items).map(({ a, members, clients }) => (
+                {groupByEvent(items).map(({ a, members }) => (
                   <Card
                     key={a.id}
                     id={`assignment-${a.id}`}
@@ -174,10 +180,11 @@ export function MyScheduleView({
 
                         <div className="mb-3 flex flex-wrap items-center gap-1.5">
                           {members.length > 1 ? (
-                            clients.map((c) => (
-                              <Badge key={c} tone="outline" size="xs">
+                            memberLines(members).map(({ m, count }) => (
+                              <Badge key={m.id} tone="outline" size="xs">
                                 <Briefcase className="h-3 w-3 text-ink-muted" />
-                                {c}
+                                {m.clientName ?? "Cliente"}{count > 1 ? ` ×${count}` : ""}
+                                {showRunner && m.runner ? ` · ${m.runner.name.split(" ")[0]}` : ""}
                               </Badge>
                             ))
                           ) : a.clientName ? (
@@ -189,7 +196,7 @@ export function MyScheduleView({
                           {a.itemType && (
                             <Badge size="xs">{a.itemType}</Badge>
                           )}
-                          {showRunner && a.runner && (
+                          {showRunner && a.runner && members.length === 1 && (
                             <Badge tone="outline" size="xs">
                               <User className="h-3 w-3 text-ink-muted" />
                               {a.runner.name}
@@ -270,7 +277,7 @@ export function MyScheduleView({
                               size="sm"
                               variant="ghost"
                               leftIcon={<UserMinus className="h-4 w-4" />}
-                              onClick={() => setReleaseAssignment(a)}
+                              onClick={() => setReleaseAssignment({ a, ids: members.map((m) => m.id) })}
                               className="w-full text-ink-muted hover:text-red-700 sm:w-auto"
                             >
                               I can't attend
@@ -293,8 +300,8 @@ export function MyScheduleView({
           onOpenChange={(o) => {
             if (!o) setReleaseAssignment(null);
           }}
-          assignment={releaseAssignment}
-          onRelease={releaseMe}
+          assignment={releaseAssignment.a}
+          onRelease={(_id, reason) => releaseMe(releaseAssignment.ids, reason)}
         />
       )}
 

@@ -9,7 +9,7 @@ import { Badge, statusTone, humanize } from "@/components/ui/badge";
 import { Button } from "@/components/ui/form-field";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { groupByEvent } from "./event-grouping";
+import { groupByEvent, memberLines, memberTime, timesDiffer } from "./event-grouping";
 
 type Runner = { id: string; name: string; avatar: string | null };
 
@@ -54,7 +54,7 @@ type Props = {
   /** Where the week links point (the runner portal embeds this view). */
   basePath?: string;
   /** Tap/click a card to see every detail (notes, contacts, calendar link). */
-  onOpen?: (assignment: ScheduleAssignment) => void;
+  onOpen?: (assignment: ScheduleAssignment, members?: ScheduleAssignment[]) => void;
   /** Open the "assign a runner" picker for one activity. */
   onAssign?: (assignment: ScheduleAssignment, members?: ScheduleAssignment[]) => void;
   /** Strategists/admins: edit (time, place, runner…) or delete a pauta. */
@@ -228,14 +228,15 @@ export function RunnerScheduleView({
                   ) : (
                     groupByEvent(dayAssignments).map(({ a, members, clients }) => {
                       const needsRunner = members.some((m) => !m.runnerId);
-                      const runnerNames = Array.from(new Set(members.map((m) => m.runner?.name).filter((n): n is string => !!n)));
+                      const isGroup = members.length > 1;
+                      const showTimes = isGroup && timesDiffer(members);
                       return (
                         <div
                           key={a.id}
                           role={onOpen ? "button" : undefined}
                           tabIndex={onOpen ? 0 : undefined}
-                          onClick={onOpen ? () => onOpen(a) : undefined}
-                          onKeyDown={onOpen ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(a); } } : undefined}
+                          onClick={onOpen ? () => onOpen(a, members) : undefined}
+                          onKeyDown={onOpen ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(a, members); } } : undefined}
                           className={cn(
                             "rounded-lg border p-2 transition-colors",
                             onOpen && "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ink-primary/25",
@@ -259,25 +260,13 @@ export function RunnerScheduleView({
                             )}
                           </div>
 
-                          {members.length > 1 ? (
-                            <div className="mb-1">
-                              <p className="text-2xs font-semibold uppercase tracking-wide text-accent2-ink">{clients.length} clientes</p>
-                              <ul className="mt-0.5 space-y-0.5">
-                                {members.map((m) => (
-                                  <li key={m.id} className="flex items-center justify-between gap-1 text-2xs leading-snug">
-                                    <span className="truncate font-medium text-ink-primary" title={m.clientName ?? undefined}>{m.clientName ?? "Cliente"}</span>
-                                    <span className={cn("shrink-0", m.runner ? "text-ink-secondary" : "text-red-600")}>{m.runner ? m.runner.name.split(" ")[0] : "sin runner"}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          ) : a.clientName ? (
+                          {!isGroup && a.clientName ? (
                             <p className="truncate text-2xs font-semibold uppercase tracking-wide text-accent2-ink" title={a.clientName}>
                               {a.clientName}
                             </p>
                           ) : null}
                           <p
-                            className="truncate text-xs font-medium text-ink-primary"
+                            className={cn("text-xs font-medium text-ink-primary", isGroup ? "break-words leading-snug" : "truncate")}
                             title={a.eventName}
                           >
                             {a.eventName}
@@ -290,13 +279,32 @@ export function RunnerScheduleView({
                             </p>
                           )}
 
-                          {!needsRunner && a.runner ? (
+                          {/* One event, several clients: who goes and who runs each one. */}
+                          {isGroup && (
+                            <div className="mt-1.5 border-t border-border/70 pt-1.5">
+                              <p className="text-2xs font-semibold uppercase tracking-wide text-accent2-ink">{clients.length} clientes</p>
+                              <ul className="mt-0.5 space-y-0.5">
+                                {memberLines(members).map(({ m, count }) => (
+                                  <li key={m.id} className="flex items-baseline justify-between gap-1 text-2xs leading-snug">
+                                    <span className="min-w-0 truncate font-medium text-ink-primary" title={m.clientName ?? undefined}>
+                                      {m.clientName ?? "Cliente"}
+                                      {count > 1 && <span className="font-normal text-ink-muted"> ×{count}</span>}
+                                      {showTimes && memberTime(m) && <span className="font-normal text-ink-muted"> · {memberTime(m)}</span>}
+                                    </span>
+                                    <span className={cn("shrink-0", m.runner ? "text-ink-secondary" : "font-medium text-red-600")} title={m.runner?.name}>{m.runner ? m.runner.name.split(" ")[0] : "sin runner"}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {isGroup && !needsRunner ? null : !needsRunner && a.runner ? (
                             <div className="mt-1.5 flex items-center gap-1.5">
                               <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-surface-3 text-[9px] font-semibold text-ink-secondary">
                                 {initials(a.runner.name)}
                               </span>
                               <span className="truncate text-2xs text-ink-secondary">
-                                {runnerNames.length > 1 ? runnerNames.map((n) => n.split(" ")[0]).join(" / ") : a.runner.name.split(" ")[0]}
+                                {a.runner.name.split(" ")[0]}
                               </span>
                               {a.autoAssigned && (
                                 <span
@@ -317,7 +325,7 @@ export function RunnerScheduleView({
                                 leftIcon={<UserPlus className="h-3 w-3" />}
                                 onClick={(e) => { e.stopPropagation(); onAssign(members.find((m) => !m.runnerId) ?? a, members); }}
                               >
-                                {members.length > 1 ? `Assign runners · ${members.length} clientes` : "Assign"}
+                                {isGroup ? "Assign runners" : "Assign"}
                               </Button>
                             )
                           )}
@@ -329,11 +337,11 @@ export function RunnerScheduleView({
                           {!isReadOnly && (onEdit || onDelete) && (
                             <div className="mt-1.5 flex items-center gap-1">
                               {onEdit && (
-                                <Button variant="ghost" size="xs" className="flex-1" leftIcon={<Pencil className="h-3 w-3" />} onClick={(e) => { e.stopPropagation(); onEdit(a); }}>
-                                  Editar
+                                <Button variant="ghost" size="xs" className="flex-1" leftIcon={<Pencil className="h-3 w-3" />} title={isGroup ? "Editar el evento (fecha, hora, lugar) — se puede aplicar a todos los clientes" : undefined} onClick={(e) => { e.stopPropagation(); onEdit(a); }}>
+                                  {isGroup ? "Editar evento" : "Editar"}
                                 </Button>
                               )}
-                              {onDelete && (
+                              {onDelete && !isGroup && (
                                 <Button variant="ghost" size="icon-sm" aria-label="Eliminar" title="Eliminar del horario" onClick={(e) => { e.stopPropagation(); onDelete(a); }}>
                                   <Trash2 className="h-3 w-3" />
                                 </Button>

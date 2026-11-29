@@ -57,7 +57,7 @@ export function RunnerScheduleClient({
   const [showAssign, setShowAssign] = useState(false);
   const [assignTarget, setAssignTarget] = useState<(ScheduleAssignment & { members?: ScheduleAssignment[] }) | null>(null);
   const [editTarget, setEditTarget] = useState<ScheduleAssignment | null>(null);
-  const [detailTarget, setDetailTarget] = useState<ScheduleAssignment | null>(null);
+  const [detailTarget, setDetailTarget] = useState<{ a: ScheduleAssignment; members?: ScheduleAssignment[] } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ScheduleAssignment | null>(null);
   const [deleting, setDeleting] = useState(false);
   const router = useRouter();
@@ -133,12 +133,18 @@ export function RunnerScheduleClient({
         todayKey={todayKey}
         isReadOnly={isRunner}
         basePath={basePath}
-        onOpen={setDetailTarget}
+        onOpen={(a, members) => setDetailTarget({ a, members })}
         onAssign={(a, members) => setAssignTarget({ ...a, members })}
         onEdit={setEditTarget}
         onDelete={setDeleteTarget}
       />
-      <PautaDetailModal pauta={detailTarget} onClose={() => setDetailTarget(null)} />
+      <PautaDetailModal
+        pauta={detailTarget?.a ?? null}
+        members={detailTarget?.members}
+        onClose={() => setDetailTarget(null)}
+        onEdit={isRunner ? undefined : (m) => { setDetailTarget(null); setEditTarget(m); }}
+        onDelete={isRunner ? undefined : (m) => { setDetailTarget(null); setDeleteTarget(m); }}
+      />
       {!isRunner && openPautas && (
         <section className="mt-8 space-y-4">
           <SectionHeader

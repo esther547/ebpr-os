@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmModal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { formatDayKey, formatInTz } from "@/components/runners/miami-time";
-import { groupByEvent } from "./event-grouping";
+import { groupByEvent, memberLines, memberTime, timesDiffer } from "./event-grouping";
 
 export type OpenPauta = {
   id: string;
@@ -77,12 +77,7 @@ export function OpenPautas<T extends OpenPauta>({ pautas, onAssign }: { pautas: 
                 <Card key={p.id} padding="sm" className="p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 flex-1">
-                      {members.length > 1 ? (
-                        <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-semibold uppercase tracking-wide text-accent2">{clients.length} clientes</span>
-                          {clients.map((c) => (<Badge key={c} tone="outline" size="xs">{c}</Badge>))}
-                        </div>
-                      ) : p.clientName && <p className="text-xs font-semibold uppercase tracking-wide text-accent2">{p.clientName}</p>}
+                      {members.length === 1 && p.clientName && <p className="text-xs font-semibold uppercase tracking-wide text-accent2">{p.clientName}</p>}
                       <div className="mt-0.5 flex flex-wrap items-center gap-2">
                         <p className="break-words text-base font-semibold leading-snug text-ink-primary">{p.eventName}</p>
                         <Badge tone={statusTone(p.status)} dot>{humanize(p.status)}</Badge>
@@ -101,6 +96,12 @@ export function OpenPautas<T extends OpenPauta>({ pautas, onAssign }: { pautas: 
                           </span>
                         )}
                       </div>
+                      {members.length > 1 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-accent2">{clients.length} clientes</span>
+                          {memberLines(members).map(({ m, count }) => (<Badge key={m.id} tone="outline" size="xs">{m.clientName ?? "Cliente"}{count > 1 ? ` ×${count}` : ""}{timesDiffer(members) && memberTime(m) ? ` · ${memberTime(m)}` : ""}</Badge>))}
+                        </div>
+                      )}
                     </div>
                     {onAssign ? (
                       <Button size="lg" leftIcon={<UserPlus className="h-4 w-4" />} onClick={() => onAssign(p, members)} className="h-12 w-full shrink-0 sm:h-10 sm:w-auto">
