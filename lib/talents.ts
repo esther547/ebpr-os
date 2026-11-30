@@ -10,7 +10,7 @@ import { TIERS } from "@/lib/talent-tiers";
 export { TIERS, TIER_LABELS, type Tier } from "@/lib/talent-tiers";
 
 /** Who sees Talentos: the agency team plus the EBM people who sell brand deals. */
-export const TALENT_EXTRA_EMAILS = ["benjy@ebmanagement.io", "clara@ebmanagement.io", "aevans@ebmanagement.io", "ayax@ebmanagement.io", "carolina@ebmanagement.io"];
+export const TALENT_EXTRA_EMAILS = ["benjy@ebmanagement.io", "clara@ebmanagement.io", "aevans@ebmanagement.io", "carolina@ebmanagement.io"];
 export const CAMPAIGN_APPROVER_EMAILS = ["esther@ebmanagement.io", "benjy@ebmanagement.io"];
 export const canUseTalents = (u: SessionUser) => ["SUPER_ADMIN", "STRATEGIST", "SELLER"].includes(u.role) || TALENT_EXTRA_EMAILS.includes((u.email ?? "").toLowerCase());
 export const canApproveCampaigns = (u: SessionUser) => CAMPAIGN_APPROVER_EMAILS.includes((u.email ?? "").toLowerCase());

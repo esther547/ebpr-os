@@ -21,8 +21,8 @@ export const EVENT_URGENT_DAYS = 60;
 export const EVENT_MIN_DAYS = 7;
 export const EVENT_WINDOW_DAYS = 120;
 export const WISHLIST_STALE_DAYS = 14;
-/** Who gets the pitch reminders (Esther, Oct 12 2026: only Pao, Ayax and Ani, each their own email). */
-export const PITCH_RECIPIENT_EMAILS = ["paolaprecilla@ebmanagement.io", "ayax@ebmanagement.io", "aduran@ebmanagement.io", "pferreira@ebmanagement.io"];
+/** Who gets the pitch reminders (Esther, Oct 12 2026: only the strategists who pitch, each their own email; Ayax left the list on Nov 30 2026, when he became a runner). */
+export const PITCH_RECIPIENT_EMAILS = ["paolaprecilla@ebmanagement.io", "aduran@ebmanagement.io", "pferreira@ebmanagement.io"];
 /** Days before an event on which each strategist gets an individual "haz el pitch" reminder. */
 export const EVENT_MILESTONES = [40, 30, 20, 15, 7];
 

@@ -10,7 +10,7 @@
 import { db } from "@/lib/db";
 import { cycleForLabel, type Cycle } from "@/lib/cycles";
 import { periodBoard, type PeriodView } from "@/lib/service-periods";
-import { STRATEGIST_ROLES, loadActiveStrategists } from "@/lib/strategist-report";
+import { countsAsStrategist, loadActiveStrategists } from "@/lib/strategist-report";
 import { dayKeyInTz } from "@/components/runners/miami-time";
 
 /** Esther: a strategist normally closes 6–8 goals a week; 7 is the reference. */
@@ -72,11 +72,11 @@ export async function teamPace(now = new Date()): Promise<TeamPace> {
   const weekEnd = new Date(d.getTime() + 6 * 86_400_000).toISOString().slice(0, 10);
   const [strategists, goals] = await Promise.all([
     loadActiveStrategists(),
-    db.deliverable.findMany({ where: { closedAt: { gte: new Date(`${lastStart}T04:00:00Z`) }, status: { not: "CANCELLED" }, isInternal: false }, select: { closedAt: true, goalValue: true, closedBy: { select: { id: true, role: true } }, assignee: { select: { id: true, role: true } } } }),
+    db.deliverable.findMany({ where: { closedAt: { gte: new Date(`${lastStart}T04:00:00Z`) }, status: { not: "CANCELLED" }, isInternal: false }, select: { closedAt: true, goalValue: true, closedBy: { select: { id: true, role: true, email: true } }, assignee: { select: { id: true, role: true, email: true } } } }),
   ]);
   const rows = new Map<string, PaceRow>(strategists.map((s) => [s.id, { id: s.id, name: s.name, thisWeek: 0, lastWeek: 0 }]));
   let unassigned = 0;
-  const isStrat = (u: { id: string; role: string } | null) => !!u && (STRATEGIST_ROLES as string[]).includes(u.role);
+  const isStrat = countsAsStrategist;
   for (const g of goals) {
     const key = dayKeyInTz(g.closedAt!);
     const bucket: "thisWeek" | "lastWeek" | null = key >= weekStart ? "thisWeek" : key >= lastStart ? "lastWeek" : null;

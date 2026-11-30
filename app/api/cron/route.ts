@@ -267,7 +267,7 @@ export async function GET(req: NextRequest) {
     pitch = { error: err instanceof Error ? err.message : String(err) };
   }
 
-  // ── 4c1. Individual pitch reminders at 40/30/20/15/7 days of each event (Pao, Ayax, Ani) ──
+  // ── 4c1. Individual pitch reminders at 40/30/20/15/7 days of each event (Pao, Ani, Paola F.) ──
   let pitchMilestones: MilestoneResult | { error: string };
   try { pitchMilestones = await sendEventPitchMilestones(now); } catch (err) { pitchMilestones = { error: err instanceof Error ? err.message : String(err) }; }
 

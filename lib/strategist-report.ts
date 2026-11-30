@@ -11,6 +11,17 @@ import { addDaysKey, dayKeyInTz, tzMidnight, weekStartKey } from "@/components/r
 
 export const STRATEGIST_ROLES: UserRole[] = ["SUPER_ADMIN", "STRATEGIST"];
 
+/**
+ * People who closed goals as strategist and no longer are one (Ayax became a runner on Nov 30 2026). The goals they
+ * closed stay credited to them in the counts; what they still lacked is shared among the strategists that remain.
+ */
+export const FORMER_STRATEGIST_EMAILS = ["ayax@ebmanagement.io"];
+
+/** Whose name a closed goal can carry: a strategist, or someone who was one when they closed it. */
+export function countsAsStrategist(u: { role: string; email?: string | null } | null | undefined): boolean {
+  return !!u && ((STRATEGIST_ROLES as string[]).includes(u.role) || FORMER_STRATEGIST_EMAILS.includes((u.email ?? "").toLowerCase()));
+}
+
 export const TYPE_LABELS_ES: Record<DeliverableType, string> = {
   PRESS_PLACEMENT: "Prensa",
   INTERVIEW: "Entrevista",

@@ -5,7 +5,7 @@
  */
 import { db } from "@/lib/db";
 import { periodBoard } from "@/lib/service-periods";
-import { STRATEGIST_ROLES } from "@/lib/strategist-report";
+import { FORMER_STRATEGIST_EMAILS, STRATEGIST_ROLES, countsAsStrategist } from "@/lib/strategist-report";
 import { dayKeyInTz } from "@/components/runners/miami-time";
 
 export const GOAL_CLOSING = {
@@ -93,8 +93,8 @@ export async function closingBoard(clients: { id: string; name: string; closingO
     });
   }));
   const goalIds = secured.flat().map((u) => u.goalId).filter((x): x is string => !!x);
-  const isStrategist = (u: { role: string } | null) => !!u && (STRATEGIST_ROLES as string[]).includes(u.role);
-  const closers = new Map((goalIds.length ? await db.deliverable.findMany({ where: { id: { in: goalIds } }, select: { id: true, closedBy: { select: { id: true, name: true, role: true } }, assignee: { select: { id: true, name: true, role: true } } } }) : []).map((g) => [g.id, isStrategist(g.closedBy) ? g.closedBy! : isStrategist(g.assignee) ? g.assignee! : null]));
+  const isStrategist = countsAsStrategist;
+  const closers = new Map((goalIds.length ? await db.deliverable.findMany({ where: { id: { in: goalIds } }, select: { id: true, closedBy: { select: { id: true, name: true, role: true, email: true } }, assignee: { select: { id: true, name: true, role: true, email: true } } } }) : []).map((g) => [g.id, isStrategist(g.closedBy) ? g.closedBy! : isStrategist(g.assignee) ? g.assignee! : null]));
   const team = new Map<string, { id: string | null; name: string; goals: number }>();
   const all: ClosingRow[] = counted.map((c, i) => {
     const m = new Map<string, number>();
@@ -184,9 +184,9 @@ export async function weeklyDue(board: ClosingBoard, now = new Date()): Promise<
   const firstWeeks = Math.max(0, Math.round(daysBetween(first.weekKey, startWeek) / 7));
   const goals = await db.deliverable.findMany({
     where: { closedAt: { gte: new Date(`${first.weekKey < startWeek ? first.weekKey : startWeek}T04:00:00Z`) }, status: { not: "CANCELLED" }, isInternal: false },
-    select: { closedAt: true, goalValue: true, closedBy: { select: { id: true, role: true } }, assignee: { select: { id: true, role: true } } },
+    select: { closedAt: true, goalValue: true, closedBy: { select: { id: true, role: true, email: true } }, assignee: { select: { id: true, role: true, email: true } } },
   });
-  const isStrat = (u: { role: string } | null) => !!u && (STRATEGIST_ROLES as string[]).includes(u.role);
+  const isStrat = countsAsStrategist;
   const earlier = new Map<string, number>();
   const before = new Map<string, number>();
   const current = new Map<string, number>();
@@ -218,6 +218,14 @@ export async function weeklyDue(board: ClosingBoard, now = new Date()): Promise<
     return i === 0 ? first : quota - first;
   };
   const quotas = people.map(fixedLeft).filter((q): q is number => q !== undefined);
+  // Someone who stopped being a strategist midway keeps what they closed in this count; only what they still lacked
+  // goes back to the pot the remaining strategists share (Esther, Nov 30 2026, about Ayax).
+  const former = FORMER_STRATEGIST_EMAILS.length ? await db.user.findMany({ where: { email: { in: FORMER_STRATEGIST_EMAILS, mode: "insensitive" }, NOT: { id: { in: people.map((p) => p.id) } } }, select: { id: true } }) : [];
+  for (const f of former) quotas.push((before.get(f.id) ?? 0) + (current.get(f.id) ?? 0));
+  // What they left unclosed in the first count was theirs alone: it is handed out too, one by one, so nothing is lost.
+  const formerFirst = former.reduce((n, f) => n + Math.max(0, first.weeklyShare * firstWeeks - (earlier.get(f.id) ?? 0)), 0);
+  const sharers = people.filter((p) => fixedOf(p.email) === undefined && !NO_CARRY_OVER.includes(p.email.toLowerCase())).sort((a, b) => a.email.localeCompare(b.email));
+  const inherited = (id: string) => { const i = sharers.findIndex((p) => p.id === id); return i < 0 || !sharers.length ? 0 : Math.floor(formerFirst / sharers.length) + (i < formerFirst % sharers.length ? 1 : 0); };
   const shareIn = (i: number) => (others ? Math.ceil(Math.max(0, parts[i].owed - quotas.reduce((n, q) => n + fixedIn(q, i), 0)) / others) : 0);
   /** What a person with these totals should have closed after `weeks` weeks of the count (never more than each part's total). */
   const schedule = (totals: number[]) => (weeks: number) => parts.reduce((n, p, i) => n + Math.min(totals[i], Math.ceil(totals[i] / p.weeks) * Math.max(0, weeks - p.from)), 0);
@@ -232,7 +240,7 @@ export async function weeklyDue(board: ClosingBoard, now = new Date()): Promise<
     const base = weekShare(totals);
     const expected = schedule(totals);
     // Fixed totals already carry their own remainder (fixedLeft), so only the shared weekly figure carries over.
-    const fromFirst = fixed === undefined ? Math.max(0, first.weeklyShare * firstWeeks - (earlier.get(p.id) ?? 0)) : 0;
+    const fromFirst = fixed === undefined ? Math.max(0, first.weeklyShare * firstWeeks - (earlier.get(p.id) ?? 0)) + inherited(p.id) : 0;
     const carried = Math.max(0, fromFirst + expected(weeksDone) - (before.get(p.id) ?? 0));
     const due = expected(weeksDone + 1) - expected(weeksDone) + carried;
     const closed = current.get(p.id) ?? 0;
