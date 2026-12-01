@@ -51,14 +51,15 @@ function devUserEmail(): string | null {
 export async function getCurrentUser(): Promise<SessionUser | null> {
   const devEmail = devUserEmail();
   if (devEmail) {
-    return db.user.findUnique({ where: { email: devEmail }, select: userSelect });
+    return db.user.findFirst({ where: { email: devEmail, isActive: true }, select: userSelect });
   }
 
   const { userId } = await auth();
   if (!userId) return null;
 
-  let user = await db.user.findUnique({
-    where: { clerkId: userId },
+  // A deactivated team member has no access at all, even with a linked account and a live session.
+  let user = await db.user.findFirst({
+    where: { clerkId: userId, isActive: true },
     select: userSelect,
   });
   if (user) return user;
