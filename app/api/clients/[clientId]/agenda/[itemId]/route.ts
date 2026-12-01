@@ -9,6 +9,7 @@ import { assignPeriod, placeNewUnit } from "@/lib/service-periods";
 import { mergeInternalNotes, splitClientNotes } from "@/lib/client-safe-notes";
 import { miamiWeekOf } from "@/app/api/deliverables/_lib/agenda-sync";
 import { z } from "zod";
+import { ensureGoalForAgendaItem } from "@/lib/agenda-goal";
 import { reassignAfterTimeChange } from "@/lib/runner-assign";
 import { cancelRunnerCalendar, notifyRunnerOfChanges, notifyRunnersOpenActivity, snapshotSelect } from "@/lib/runner-notify";
 import { checkClientDate, dayKeyOf } from "@/lib/client-availability";
@@ -44,6 +45,8 @@ const patchSchema = z.object({
   isGold: z.boolean().optional(),
   /** false = the proposal became a confirmed opportunity (it starts counting). */
   isProposal: z.boolean().optional(),
+  /** true = an extra: stays on the agenda but does not count as a goal. false = it counts again. */
+  noGoal: z.boolean().optional(),
   agendaSequence: z.number().int().min(1).optional().nullable(),
   status: z
     .enum(["SCHEDULED", "CONFIRMED", "COMPLETED", "CANCELLED"])
@@ -135,6 +138,7 @@ export async function PATCH(
   if (d.accompanistCount !== undefined) updateData.accompanistCount = d.accompanistCount;
   if (d.monthNumber !== undefined) updateData.monthNumber = d.monthNumber;
   if (d.isProposal !== undefined) updateData.isProposal = d.isProposal;
+  if (d.noGoal !== undefined) updateData.noGoal = d.noGoal;
   if (d.agendaSequence !== undefined) updateData.agendaSequence = d.agendaSequence;
   if (d.status !== undefined) updateData.status = d.status;
   if (d.cancelLastMinute !== undefined) { updateData.cancelLastMinute = d.cancelLastMinute; if (d.cancelLastMinute) updateData.status = "CANCELLED"; }
@@ -157,6 +161,18 @@ export async function PATCH(
   if (updateData.status === "CANCELLED" && !updateData.cancelLastMinute && existing.status !== "CANCELLED") await queueRescheduleTodo({ pautaId: itemId, byUserId: user.id, byUserName: user.name });
   // A proposal that just became a confirmed opportunity starts counting: place it now.
   if (d.isProposal === false && existing.isProposal) await placeNewUnit(clientId, { pautaId: itemId }, new Date());
+  // Extra <-> goal. The linked goal is never deleted: it is hidden from every count (internal) and comes back as it was.
+  if (d.noGoal !== undefined && d.noGoal !== existing.noGoal) {
+    if (d.noGoal) {
+      if (existing.deliverableId) await db.deliverable.update({ where: { id: existing.deliverableId }, data: { isInternal: true, isClientVisible: false } }).catch((err) => console.error("hide goal of an extra:", err));
+      await db.runnerAssignment.update({ where: { id: itemId }, data: { periodSource: "manual" } });
+    } else if (existing.deliverableId) {
+      await db.deliverable.update({ where: { id: existing.deliverableId }, data: { isInternal: false, isClientVisible: true } }).catch((err) => console.error("restore goal of an extra:", err));
+    } else {
+      await ensureGoalForAgendaItem(itemId, { id: user.id, role: user.role }).catch((err) => console.error("goal for a former extra:", err));
+      await placeNewUnit(clientId, { pautaId: itemId });
+    }
+  }
 
   // An auto-assigned runner who no longer fits the new time is replaced by
   // whoever is available (and the team is told if nobody is).

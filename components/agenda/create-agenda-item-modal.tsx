@@ -68,6 +68,7 @@ export function AgendaAddItemButton({ clientId: fixedClientId, clientStatus = "A
       accompanistCount: parseInt((form.get("accompanistCount") as string) || "0", 10) || 0,
       monthNumber: monthRaw ? parseInt(monthRaw, 10) : undefined,
       status: (form.get("status") as string) || "SCHEDULED",
+      noGoal: form.get("noGoal") === "on",
       // Other clients going to the same event: one pauta each, linked as one event.
       alsoClientIds: form.getAll("alsoClientIds").map(String).filter((id) => id && id !== clientId),
     };
@@ -206,6 +207,16 @@ export function AgendaAddItemButton({ clientId: fixedClientId, clientStatus = "A
               </Select>
             </FormGroup>
           </div>
+
+          {clientId && (
+            <label className="flex items-start gap-2 text-sm text-ink-secondary">
+              <input type="checkbox" name="noGoal" className="mt-0.5 h-4 w-4 rounded border-border-strong accent-ink-primary" />
+              <span>
+                No cuenta como meta (extra)
+                <span className="block text-xs text-ink-muted">Queda en la agenda y con su runner, pero no suma a las metas del cliente ni de los otros clientes que marques.</span>
+              </span>
+            </label>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormGroup label="Venue" htmlFor="ag-venue">

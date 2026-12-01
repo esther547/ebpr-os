@@ -609,6 +609,9 @@ model RunnerAssignment {
   isGold            Boolean        @default(false)
   /// A proposal, not a confirmed opportunity (imported doc rows marked "Pending"): never counts as a goal.
   isProposal        Boolean        @default(false)
+  /// An extra on the agenda (Esther, Nov 30 2026): confirmed, visible to the client and the runner, but it
+  /// never counts as a goal — no goal is created for it and it weighs 0 in its service period.
+  noGoal            Boolean        @default(false)
   /// Cancelled last minute by the client: the runner is freed, but it stays in the talent's agenda as
   /// \"No asistió – Cancelación last minute\" and still counts toward the goal (Esther, Oct 8 2026).
   cancelLastMinute  Boolean        @default(false)

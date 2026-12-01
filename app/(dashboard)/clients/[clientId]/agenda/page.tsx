@@ -70,6 +70,7 @@ export default async function AgendaPage({ params }: Props) {
     monthNumber: item.monthNumber,
     createdAt: item.createdAt,
     isProposal: item.isProposal,
+    noGoal: item.noGoal,
     cancelLastMinute: item.cancelLastMinute,
     reportMonth: (item.deliverableId ? goalMonths.get(item.deliverableId) : null) ?? (item.agendaMonth && item.agendaYear ? { month: item.agendaMonth, year: item.agendaYear } : null),
     runner: item.runner ? { id: item.runner.id, name: item.runner.name } : null,

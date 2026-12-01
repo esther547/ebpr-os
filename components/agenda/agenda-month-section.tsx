@@ -6,7 +6,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { SectionHeader } from "@/components/layout/header";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil, UserPlus, Check, XCircle, Layers, Star, Trash2, ChevronUp, ChevronDown } from "lucide-react";
+import { Ban, Pencil, UserPlus, Check, XCircle, Layers, Star, Trash2, ChevronUp, ChevronDown } from "lucide-react";
 import { DropdownMenu, DropdownMenuDots, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ConfirmModal, Modal } from "@/components/ui/modal";
 import { Button, Textarea, FormGroup, FormActions } from "@/components/ui/form-field";
@@ -42,6 +42,8 @@ type AgendaItem = {
   needsReview?: boolean;
   /** A proposal from the doc ("Pending"): not confirmed, does not count. */
   isProposal?: boolean;
+  /** An extra: on the agenda, worth 0 goals. */
+  noGoal?: boolean;
   /** Standout achievement: "GOLD". */
   isGold?: boolean;
 };
@@ -302,6 +304,7 @@ function AgendaItemRow({ item, seq, seqLabel, clientId, runners, periods, patchC
             {!item.coversPeriod && (item.goalValue ?? 1) > 1 && <Badge size="xs" tone="purple">Vale {item.goalValue} metas</Badge>}
             {item.isGold && <span className="inline-flex items-center rounded-md bg-emerald-600 px-2 py-0.5 text-xs font-bold tracking-wide text-white">GOLD</span>}
             {item.isProposal && <Badge size="xs" tone="outline">Propuesta · no cuenta</Badge>}
+            {item.noGoal && <span title="Está en la agenda, pero no cuenta como meta"><Badge size="xs" tone="outline">Extra · no cuenta</Badge></span>}
             {item.needsReview && !item.isProposal && <span title="No hay fecha de cierre registrada; el período es una ubicación por confirmar"><Badge size="xs" tone="warning">Sin fecha de cierre · revisar</Badge></span>}
           </div>
         ) : (
@@ -329,7 +332,9 @@ function AgendaItemRow({ item, seq, seqLabel, clientId, runners, periods, patchC
       )}
       {periods && (
         <Td>
-          {clientId ? (
+          {item.noGoal ? (
+            <span className="text-xs text-ink-muted" title="Extra: no cuenta como meta">—</span>
+          ) : clientId ? (
             <select
               value={item.goalValue ?? 1}
               onChange={(e) => void patchPeriod({ goalValue: Number(e.target.value) })}
@@ -360,6 +365,9 @@ function AgendaItemRow({ item, seq, seqLabel, clientId, runners, periods, patchC
               )}
               {periods && item.needsReview && !item.isProposal && item.periodId && (
                 <DropdownMenuItem icon={<Check />} onSelect={() => void patchPeriod({ periodId: item.periodId })}>Confirmar este período</DropdownMenuItem>
+              )}
+              {periods && !item.isProposal && (
+                <DropdownMenuItem icon={<Ban />} onSelect={() => void patchPeriod({ noGoal: !item.noGoal })}>{item.noGoal ? "Contar como meta" : "No contar como meta (extra)"}</DropdownMenuItem>
               )}
               {periods && (
                 <DropdownMenuItem icon={<Star />} onSelect={() => void patchPeriod({ isGold: !item.isGold })}>{item.isGold ? "Quitar GOLD" : "Marcar GOLD"}</DropdownMenuItem>

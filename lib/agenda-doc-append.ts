@@ -60,6 +60,7 @@ type Pauta = {
   agendaYear?: number | null;
   isGold?: boolean;
   isProposal?: boolean;
+  noGoal?: boolean;
   agendaDocRowAt?: Date | null;
   period?: { number: number; refMonth: number } | null;
 };
@@ -116,6 +117,7 @@ function estadoFor(a: Pauta, now: Date): string {
   if (a.status === "CANCELLED") return a.cancelLastMinute ? "No asistió – Cancelación last minute" : "Passed by client";
   if (a.isGold) return "GOLD";
   if (a.isProposal) return "Pending";
+  if (a.noGoal) return "Extra";
   // A pauta tied to a goal is a confirmed commitment even when nobody has to accompany it.
   if (!a.runnerId && !a.deliverableId && a.eventDate.getTime() > now.getTime()) return "Pending";
   return "Goal";
@@ -195,7 +197,7 @@ export async function appendNewPautasToDoc(clientId: string, opts: { dryRun?: bo
     select: {
       id: true, eventDate: true, eventTime: true, eventName: true, venueName: true, venueAddress: true,
       notes: true, status: true, cancelLastMinute: true, runnerId: true, createdAt: true, deliverableId: true, agendaMonth: true, agendaYear: true,
-      isGold: true, isProposal: true, agendaDocRowAt: true, period: { select: { number: true, refMonth: true } },
+      isGold: true, isProposal: true, noGoal: true, agendaDocRowAt: true, period: { select: { number: true, refMonth: true } },
     },
   });
 

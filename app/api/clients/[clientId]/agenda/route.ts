@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { canManageRunners } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { notifyClientNewPauta } from "@/lib/client-notify";
-import { assignPeriod, placeNewUnit } from "@/lib/service-periods";
+import { assignPeriod, defaultPeriodFor, placeNewUnit } from "@/lib/service-periods";
 
 import { mergeInternalNotes, splitClientNotes } from "@/lib/client-safe-notes";
 import { notifyRunnerAssigned, notifyRunnersOpenActivity } from "@/lib/runner-notify";
@@ -36,6 +36,8 @@ const agendaItemSchema = z.object({
   monthNumber: z.number().int().min(1).optional().nullable(),
   agendaSequence: z.number().int().min(1).optional().nullable(),
   status: z.enum(["SCHEDULED", "CONFIRMED", "COMPLETED", "CANCELLED"]).optional().default("SCHEDULED"),
+  /** An extra: on the agenda, but it does not count as a goal (no goal is created). */
+  noGoal: z.boolean().optional().default(false),
   /** Other clients going to the same event: one pauta each, linked as one event (same runner, edits propagate). */
   alsoClientIds: z.array(z.string()).optional().default([]),
 });
@@ -199,6 +201,7 @@ export async function POST(
     const item = await db.runnerAssignment.create({
       data: {
         eventGroupId,
+        noGoal: data.noGoal,
         createdById: user.id,
         clientId,
         runnerId: runner?.id ?? null,
@@ -227,7 +230,7 @@ export async function POST(
 
     // A pauta scheduled by the team is a closed goal: create the linked Metas record
     // (credited to whoever added it) unless the item was linked to an existing goal.
-    if (!data.deliverableId && item.status !== "CANCELLED") {
+    if (!data.deliverableId && item.status !== "CANCELLED" && !data.noGoal) {
       try {
         await ensureGoalForAgendaItem(item.id, { id: user.id, role: user.role });
       } catch (err) {
@@ -258,6 +261,8 @@ export async function POST(
 
     const chosenPeriod = parsed.data.periodId ? await db.servicePeriod.findFirst({ where: { id: parsed.data.periodId, clientId }, select: { id: true } }) : null;
     if (chosenPeriod) await assignPeriod({ pautaId: item.id }, chosenPeriod.id, { source: "manual" });
+    // An extra is listed in the current period (worth 0), placed by hand so the distribution never moves it.
+    else if (data.noGoal) await assignPeriod({ pautaId: item.id }, await defaultPeriodFor(clientId), { source: "manual" });
     else await placeNewUnit(clientId, { pautaId: item.id });
 
     // The same event for the other clients: one pauta each, same runner, linked by the group.
@@ -268,12 +273,13 @@ export async function POST(
       if (!other || other.status === "PAUSED" || other.status === "CHURNED") { siblingWarnings.push(`${other?.name ?? otherId}: cliente pausado, no se agendó`); continue; }
       const av = await checkClientDate(otherId, eventDate);
       if (av.blocked) { siblingWarnings.push(`${other.name}: ${av.warning}`); continue; }
-      const sib = await db.runnerAssignment.create({ data: { eventGroupId, createdById: user.id, clientId: otherId, runnerId: runner?.id ?? null, assignedAt: runner ? new Date() : null, eventDate, eventName, weekOf, location: data.location, arrivalTime: data.arrivalTime ? new Date(data.arrivalTime) : null, eventTime: data.eventTime ? new Date(data.eventTime) : null, venueName: data.venueName, venueAddress: data.venueAddress, itemType: data.itemType, notes: clientNotes, internalNotes, accompanistCount: data.accompanistCount, status: data.status } });
+      const sib = await db.runnerAssignment.create({ data: { eventGroupId, noGoal: data.noGoal, createdById: user.id, clientId: otherId, runnerId: runner?.id ?? null, assignedAt: runner ? new Date() : null, eventDate, eventName, weekOf, location: data.location, arrivalTime: data.arrivalTime ? new Date(data.arrivalTime) : null, eventTime: data.eventTime ? new Date(data.eventTime) : null, venueName: data.venueName, venueAddress: data.venueAddress, itemType: data.itemType, notes: clientNotes, internalNotes, accompanistCount: data.accompanistCount, status: data.status } });
       siblings++;
-      try { if (sib.status !== "CANCELLED") await ensureGoalForAgendaItem(sib.id, { id: user.id, role: user.role }); } catch (err) { console.error("goal for sibling:", err); }
+      try { if (sib.status !== "CANCELLED" && !data.noGoal) await ensureGoalForAgendaItem(sib.id, { id: user.id, role: user.role }); } catch (err) { console.error("goal for sibling:", err); }
       try { await notifyClientNewPauta(sib.id).catch(() => undefined); if (sib.runnerId) await notifyRunnerAssigned(sib.id); } catch (err) { console.error("sibling notification:", err); }
       await db.activityLog.create({ data: { clientId: otherId, userId: user.id, action: runner ? "runner_assigned" : "agenda_item_created", description: `Added "${eventName}" to ${other.name}'s agenda (same event as ${client.name})` } }).catch(() => undefined);
-      await placeNewUnit(otherId, { pautaId: sib.id });
+      if (data.noGoal) await assignPeriod({ pautaId: sib.id }, await defaultPeriodFor(otherId), { source: "manual" });
+      else await placeNewUnit(otherId, { pautaId: sib.id });
     }
     return NextResponse.json({ data: item, siblings, siblingWarnings, conflictWarning, warning: availability.warning }, { status: 201 });
   } catch (err) {

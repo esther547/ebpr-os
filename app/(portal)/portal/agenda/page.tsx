@@ -181,7 +181,7 @@ function AgendaRow({
   index,
   unit,
 }: {
-  unit?: { state: string; coversPeriod: boolean; goalValue: number; isGold?: boolean };
+  unit?: { state: string; coversPeriod: boolean; goalValue: number; isGold?: boolean; noGoal?: boolean };
   item: Awaited<ReturnType<typeof db.runnerAssignment.findMany>>[number] & {
     runner: { id: string; name: string } | null;
   };
@@ -260,6 +260,7 @@ function AgendaRow({
           {unit?.isGold && <span className="inline-flex items-center rounded-md bg-emerald-600 px-2 py-0.5 text-xs font-bold tracking-wide text-white">GOLD</span>}
           {unit?.coversPeriod && <Badge tone="purple" size="xs">Covers the full month</Badge>}
           {unit && !unit.coversPeriod && unit.goalValue > 1 && <Badge tone="purple" size="xs">Counts as {unit.goalValue} goals</Badge>}
+          {unit?.noGoal && <Badge tone="outline" size="xs">Extra</Badge>}
           <Badge tone={unit ? UNIT_TONES[unit.state] : STATUS_TONES[item.status] ?? "neutral"} dot className="shrink-0">
             {unit ? UNIT_LABELS[unit.state] : item.status === "CANCELLED" && item.cancelLastMinute ? "No asistió – Cancelación last minute" : STATUS_LABELS[item.status] ?? item.status}
           </Badge>

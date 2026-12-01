@@ -46,6 +46,8 @@ export type PeriodUnit = {
   periodSource: string | null;
   /** Standout achievement ("GOLD"). */
   isGold: boolean;
+  /** An extra: on the agenda and in its period's list, but worth 0 goals. */
+  noGoal: boolean;
   /** No closing date and nobody confirmed the period yet (Esther: flag, don't guess). */
   needsReview: boolean;
   /** When the unit entered the system (the pauta's creation, or the goal's when there is no pauta). */
@@ -86,7 +88,7 @@ export async function clientUnits(clientId: string): Promise<PeriodUnit[]> {
     db.runnerAssignment.findMany({
       // Proposals ("Pending" rows) are not confirmed opportunities: they never count.
       where: { clientId, isProposal: false, OR: [{ status: { not: "CANCELLED" } }, { cancelLastMinute: true }] },
-      select: { id: true, deliverableId: true, eventName: true, eventDate: true, status: true, cancelLastMinute: true, periodId: true, coversPeriod: true, periodNote: true, goalValue: true, periodSource: true, isGold: true, createdAt: true },
+      select: { id: true, deliverableId: true, eventName: true, eventDate: true, status: true, cancelLastMinute: true, periodId: true, coversPeriod: true, periodNote: true, goalValue: true, periodSource: true, isGold: true, noGoal: true, createdAt: true },
       orderBy: [{ eventDate: "asc" }, { createdAt: "asc" }],
     }),
     db.deliverable.findMany({
@@ -112,11 +114,13 @@ export async function clientUnits(clientId: string): Promise<PeriodUnit[]> {
       coversPeriod: g?.coversPeriod ?? p.coversPeriod,
       periodNote: g?.periodNote ?? p.periodNote,
       periodId: g?.periodId ?? p.periodId,
-      goalValue: Math.max(g?.goalValue ?? 1, p.goalValue ?? 1),
-      weight: Math.max(g?.goalValue ?? 1, p.goalValue ?? 1),
+      // An extra (noGoal) is listed in its period but is worth nothing.
+      goalValue: p.noGoal ? 0 : Math.max(g?.goalValue ?? 1, p.goalValue ?? 1),
+      weight: p.noGoal ? 0 : Math.max(g?.goalValue ?? 1, p.goalValue ?? 1),
       periodSource: g?.periodSource ?? p.periodSource ?? null,
       isGold: !!(g?.isGold || p.isGold),
-      needsReview: !(g?.closedAt) && (g?.periodSource ?? p.periodSource) !== "manual",
+      noGoal: p.noGoal,
+      needsReview: !p.noGoal && !(g?.closedAt) && (g?.periodSource ?? p.periodSource) !== "manual",
       createdAt: p.createdAt,
     });
   }
@@ -138,6 +142,7 @@ export async function clientUnits(clientId: string): Promise<PeriodUnit[]> {
       weight: g.goalValue ?? 1,
       periodSource: g.periodSource ?? null,
       isGold: g.isGold,
+      noGoal: false,
       needsReview: !g.closedAt && g.periodSource !== "manual",
       createdAt: g.createdAt,
     });
@@ -157,15 +162,15 @@ export async function periodBoard(clientId: string): Promise<{ periods: PeriodVi
     else pending.push(u);
   }
   const views = periods.map((p) => {
-    const list = (byPeriod.get(p.id) ?? []).map((u) => ({ ...u, weight: u.coversPeriod ? Math.max(p.target, u.goalValue) : u.goalValue }));
+    const list = (byPeriod.get(p.id) ?? []).map((u) => ({ ...u, weight: u.noGoal ? 0 : u.coversPeriod ? Math.max(p.target, u.goalValue) : u.goalValue }));
     // Total goals achieved = the sum of each pauta's value (5 pautas can make 6/6).
     const achieved = list.reduce((s, u) => s + u.weight, 0);
     return {
       ...p,
       units: list,
       achieved,
-      closedPending: list.filter((u) => u.state === "closed_pending").length,
-      executed: list.filter((u) => u.state === "executed").length,
+      closedPending: list.filter((u) => !u.noGoal && u.state === "closed_pending").length,
+      executed: list.filter((u) => !u.noGoal && u.state === "executed").length,
       missing: Math.max(0, p.target - achieved),
       toReview: list.filter((u) => u.needsReview).length,
     };
@@ -250,12 +255,12 @@ export async function redistributeClient(clientId: string): Promise<number> {
   if (!client) return 0;
   let periods = await db.servicePeriod.findMany({ where: { clientId }, orderBy: { number: "asc" }, select: { id: true, number: true, refYear: true, refMonth: true, target: true } });
   const units = await clientUnits(clientId);
-  const weightOf = (u: PeriodUnit, target: number) => (u.coversPeriod ? Math.max(target, u.goalValue) : u.goalValue);
+  const weightOf = (u: PeriodUnit, target: number) => (u.noGoal ? 0 : u.coversPeriod ? Math.max(target, u.goalValue) : u.goalValue);
   const load = new Map<string, number>();
   const bump = (pid: string, w: number) => load.set(pid, (load.get(pid) ?? 0) + w);
   const movable: PeriodUnit[] = [];
   for (const u of units) {
-    const fixed = u.periodSource === "manual" || !u.closedAt;
+    const fixed = u.noGoal || u.periodSource === "manual" || !u.closedAt;
     if (fixed) { if (u.periodId) bump(u.periodId, weightOf(u, periods.find((p) => p.id === u.periodId)?.target ?? 0)); }
     else movable.push(u);
   }

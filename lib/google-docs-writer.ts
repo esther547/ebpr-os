@@ -74,7 +74,7 @@ export type AgendaRow = {
   hora: string;
   lugar: string;
   item: string;
-  estado: "Goal" | "Pending" | "Passed by client" | "GOLD" | "No asistió – Cancelación last minute";
+  estado: "Goal" | "Pending" | "Extra" | "Passed by client" | "GOLD" | "No asistió – Cancelación last minute";
 };
 
 export type AgendaSection = {
@@ -103,6 +103,7 @@ type AssignmentLike = {
   runnerId: string | null;
   isGold?: boolean;
   isProposal?: boolean;
+  noGoal?: boolean;
   cancelLastMinute?: boolean;
 };
 
@@ -110,6 +111,7 @@ function estadoFor(a: AssignmentLike, now: Date): AgendaRow["estado"] {
   if (a.status === "CANCELLED") return a.cancelLastMinute ? "No asistió – Cancelación last minute" : "Passed by client";
   if (a.isGold) return "GOLD";
   if (a.isProposal) return "Pending";
+  if (a.noGoal) return "Extra";
   return "Goal";
 }
 
@@ -174,6 +176,7 @@ export async function buildAgendaSections(clientId: string, now = new Date()): P
         deliverableId: true,
         isGold: true,
         isProposal: true,
+        noGoal: true,
         cancelLastMinute: true,
       },
     }),
