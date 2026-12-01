@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Input, Select, FormGroup, FormActions } from "@/components/ui/form-field";
 import { Modal } from "@/components/ui/modal";
@@ -136,6 +136,18 @@ function EditClientModal({
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+  // Encargado/a: loaded when the form opens (the team list and who answers for the client today).
+  const [team, setTeam] = useState<{ id: string; name: string }[] | null>(null);
+  const [leadId, setLeadId] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    fetch(`/api/clients/${clientId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (alive && j) { setTeam(j.team ?? []); setLeadId(j.data?.leadId ?? ""); } })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [open, clientId]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -143,6 +155,8 @@ function EditClientModal({
 
     const form = new FormData(e.currentTarget);
     const body = {
+      // Only sent once the list has loaded, so saving quickly never clears it.
+      ...(team ? { leadId: leadId || null } : {}),
       name: form.get("name") as string,
       industry: ((form.get("industry") as string) || "").trim() || null,
       monthlyTarget: parseInt(form.get("monthlyTarget") as string),
@@ -190,6 +204,15 @@ function EditClientModal({
 
         <FormGroup label="Industry" htmlFor="ec-industry">
           <Input id="ec-industry" name="industry" defaultValue={industry} placeholder="e.g., Music" />
+        </FormGroup>
+
+        <FormGroup label="Encargado/a" htmlFor="ec-lead" description="Quien responde por este cliente: recibe los avisos de conflicto en su agenda.">
+          <Select id="ec-lead" value={leadId} onChange={(e) => setLeadId(e.target.value)} disabled={!team}>
+            <option value="">{team ? "Sin encargado" : "Cargando…"}</option>
+            {(team ?? []).map((m) => (
+              <option key={m.id} value={m.id}>{m.name}</option>
+            ))}
+          </Select>
         </FormGroup>
 
         <FormGroup label="Monthly Deliverables" htmlFor="ec-target" required>

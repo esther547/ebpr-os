@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { canManageClients } from "@/lib/permissions";
 import { db } from "@/lib/db";
+import { warnClientConflicts } from "@/lib/client-conflicts";
 import { noonUtc, toWindow } from "@/lib/client-availability";
 import { availabilityCreateSchema, validateWindow, zodMessage } from "./_lib";
 
@@ -61,5 +62,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       createdById: auth.user.id,
     },
   });
+  // A trip over days that already have pautas somewhere else: the client's encargado is told.
+  await warnClientConflicts([clientId], { actorId: auth.user.id }).catch((err) => console.error("warnClientConflicts:", err));
   return NextResponse.json({ data: toWindow(row) }, { status: 201 });
 }

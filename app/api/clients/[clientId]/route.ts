@@ -18,6 +18,8 @@ const updateClientSchema = z.object({
   closingNote: z.string().max(200).nullable().optional(),
   closingHold: z.boolean().optional(),
   focusNote: z.string().max(300).nullable().optional(),
+  /** Encargado/a: the strategist who answers for the client (gets the agenda conflict warnings). */
+  leadId: z.string().min(1).nullable().optional(),
   agendaDocUrl: z.string().url().nullable().optional().or(z.literal("").transform(() => null)),
   status: z.enum(["PROSPECT", "ACTIVE", "PAUSED", "CHURNED"]).optional(),
   description: z.string().nullable().optional(),
@@ -60,7 +62,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ data: client });
+  // Who can be put in charge of the client (edit form).
+  const team = await db.user.findMany({ where: { isActive: true, role: { in: ["SUPER_ADMIN", "STRATEGIST"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  return NextResponse.json({ data: client, team });
 }
 
 export async function PUT(req: NextRequest, { params }: Params) {
@@ -94,6 +98,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     if (parsed.data.strategyDocUrl && !/^https?:\/\//i.test(parsed.data.strategyDocUrl)) {
       return NextResponse.json({ error: "Strategy document link must be a full URL" }, { status: 400 });
+    }
+
+    if (parsed.data.leadId) {
+      const lead = await db.user.findFirst({ where: { id: parsed.data.leadId, isActive: true, role: { in: ["SUPER_ADMIN", "STRATEGIST"] } }, select: { id: true } });
+      if (!lead) return NextResponse.json({ error: "El encargado debe ser alguien activo del equipo" }, { status: 400 });
     }
 
     // The billing day of December is Esther's to set (admins only); anyone else's value is ignored.

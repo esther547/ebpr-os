@@ -13,6 +13,7 @@ import { z } from "zod";
 import { startOfWeek, startOfDay, endOfDay } from "date-fns";
 import { checkClientDate } from "@/lib/client-availability";
 import { ensureGoalForAgendaItem } from "@/lib/agenda-goal";
+import { warnClientConflicts } from "@/lib/client-conflicts";
 
 const agendaItemSchema = z.object({
   /** Period chosen by hand ("Agregar actividad" inside a Mes card); otherwise placed by date. */
@@ -281,6 +282,8 @@ export async function POST(
       if (data.noGoal) await assignPeriod({ pautaId: sib.id }, await defaultPeriodFor(otherId), { source: "manual" });
       else await placeNewUnit(otherId, { pautaId: sib.id });
     }
+    // A clash on the agenda (same hours, or a pauta elsewhere while the client travels): the encargado gets a warning.
+    await warnClientConflicts([clientId, ...alsoClientIds], { actorId: user.id }).catch((err) => console.error("warnClientConflicts:", err));
     return NextResponse.json({ data: item, siblings, siblingWarnings, conflictWarning, warning: availability.warning }, { status: 201 });
   } catch (err) {
     console.error("POST /api/clients/[clientId]/agenda failed:", err);

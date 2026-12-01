@@ -16,6 +16,7 @@ import { processPressInbox, type InboxResult } from "@/lib/press-inbox";
 import { linkEventGroups } from "@/lib/event-groups";
 import { purgeDonePriorities, rollOverPendingPriorities } from "@/lib/priorities";
 import { redistributeClient } from "@/lib/service-periods";
+import { sweepClientConflicts } from "@/lib/client-conflicts";
 
 /**
  * Cron endpoint — called daily (8am Miami) to generate notifications:
@@ -221,6 +222,13 @@ export async function GET(req: NextRequest) {
     }
   }
   results.conflictsDetected = conflicts;
+
+  // ── 3b. Clients' agenda conflicts (same hours, or a pauta elsewhere on a travel day) → email to the encargado, once each ──
+  try {
+    results.clientConflictWarnings = (await sweepClientConflicts()).fresh;
+  } catch (err) {
+    console.error("sweepClientConflicts:", err);
+  }
 
   // ── 4b. Industry events calendar — early "work the opportunity" reminders ──
   // Runs before the Docs sync so a slow Google API can never starve it of the

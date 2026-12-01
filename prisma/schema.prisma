@@ -153,6 +153,7 @@ model User {
   // Internal assignments
   assignedDeliverables  Deliverable[]              @relation("DeliverableAssignee")
   closedDeliverables    Deliverable[]              @relation("DeliverableClosedBy")
+  ledClients            Client[]                   @relation("ClientLead")
   assignedTasks         Task[]                     @relation("TaskAssignee")
   createdTasks          Task[]                     @relation("TaskCreator")
   runnerAssignments     RunnerAssignment[]
@@ -246,6 +247,9 @@ model Client {
   closingHold       Boolean         @default(false)
   // What the team should close next for this client ("metas de septiembre" note)
   focusNote         String?
+  // Encargado/a (Esther, Nov 30 2026): the strategist who answers for this client; agenda conflict warnings go to them.
+  leadId            String?
+  lead              User?           @relation("ClientLead", fields: [leadId], references: [id], onDelete: SetNull)
   // Google Doc with the client's agenda (events/appearances)
   agendaDocUrl      String?
   // Last successful regeneration of that Doc from the portal

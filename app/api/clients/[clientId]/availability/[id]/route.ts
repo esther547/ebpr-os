@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { canManageClients } from "@/lib/permissions";
 import { db } from "@/lib/db";
+import { warnClientConflicts } from "@/lib/client-conflicts";
 import { noonUtc, toWindow } from "@/lib/client-availability";
 import { availabilityPatchSchema, validateWindow, zodMessage } from "../_lib";
 
@@ -55,6 +56,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       notes: merged.notes ?? null,
     },
   });
+  await warnClientConflicts([clientId], { actorId: auth.user.id }).catch((err) => console.error("warnClientConflicts:", err));
   return NextResponse.json({ data: toWindow(row) });
 }
 

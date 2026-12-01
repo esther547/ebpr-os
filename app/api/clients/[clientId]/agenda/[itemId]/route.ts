@@ -10,6 +10,7 @@ import { mergeInternalNotes, splitClientNotes } from "@/lib/client-safe-notes";
 import { miamiWeekOf } from "@/app/api/deliverables/_lib/agenda-sync";
 import { z } from "zod";
 import { ensureGoalForAgendaItem } from "@/lib/agenda-goal";
+import { warnClientConflicts } from "@/lib/client-conflicts";
 import { reassignAfterTimeChange } from "@/lib/runner-assign";
 import { cancelRunnerCalendar, notifyRunnerOfChanges, notifyRunnersOpenActivity, snapshotSelect } from "@/lib/runner-notify";
 import { checkClientDate, dayKeyOf } from "@/lib/client-availability";
@@ -200,6 +201,12 @@ export async function PATCH(
     where: { id: itemId },
     include: { runner: { select: { id: true, name: true } } },
   });
+
+  // A new date, hour or place can clash with the rest of the agenda: the client's encargado is told.
+  if (timeChanged || d.venueName !== undefined || d.venueAddress !== undefined || d.status !== undefined) {
+    const otherClients = d.applyToEvent ? (await siblingsOf(itemId)).map((s) => s.clientId) : [];
+    await warnClientConflicts([clientId, ...otherClients], { actorId: user.id }).catch((err) => console.error("warnClientConflicts:", err));
+  }
 
   return NextResponse.json({ data: updated, warning: availability.warning });
 }
