@@ -22,6 +22,12 @@ export const GOAL_CLOSING = {
   /** Esther, Nov 16 2026: Verónica closes 12 and Esther 8; everything else is split among the other strategists. */
   fixedQuotas: { "veronicaf@ebmanagement.io": 12, "esther@ebmanagement.io": 8 } as Record<string, number>,
   /**
+   * Strategists who joined after the count started (Melina, Dec 2 2026): they take no part of the split and carry
+   * nothing over, so nobody else's weekly number moves when they are added. What they close still counts for the
+   * team and for the client. Esther decides if and when one of them enters the split.
+   */
+  notInSplit: ["melina@ebmanagement.io"] as string[],
+  /**
    * Esther, Nov 23 2026: "separar noviembre y diciembre — cobrar diciembre antes de adelantar metas de diciembre".
    * Once a client carries a December number (closingOwedDec), the count splits: November is due on novDueKey and
    * December is due on dueKey. New goals pay November first; only the surplus counts for December. A client's
@@ -171,7 +177,7 @@ export type StrategistDue = {
  * over the weeks up to the closing date; December goals waiting to be billed are not asked of anyone yet.
  */
 export async function weeklyDue(board: ClosingBoard, now = new Date()): Promise<{ base: number; strategists: number; rows: Map<string, StrategistDue>; isLastWeek: boolean }> {
-  const people = await db.user.findMany({ where: { isActive: true, role: { in: STRATEGIST_ROLES } }, select: { id: true, email: true } });
+  const people = (await db.user.findMany({ where: { isActive: true, role: { in: STRATEGIST_ROLES } }, select: { id: true, email: true } })).filter((p) => !GOAL_CLOSING.notInSplit.includes(p.email.toLowerCase()));
   const fixedOf = (email: string) => GOAL_CLOSING.fixedQuotas[email.toLowerCase()];
   const others = people.filter((p) => fixedOf(p.email) === undefined).length;
   const sinceKey = dayKeyInTz(GOAL_CLOSING.since);
