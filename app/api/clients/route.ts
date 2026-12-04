@@ -38,6 +38,7 @@ export async function GET() {
   }
 
   const clients = await db.client.findMany({
+    where: { isHidden: false },
     orderBy: { updatedAt: "desc" },
     include: {
       onboarding: { select: { status: true } },

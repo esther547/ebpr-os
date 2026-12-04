@@ -18,7 +18,7 @@ export default async function EbmPage() {
   const [rows, members, clients] = await Promise.all([
     db.brandLead.findMany({ select: leadSelect, orderBy: [{ updatedAt: "desc" }] }),
     ebmMembers(),
-    db.client.findMany({ where: { status: { in: ["ACTIVE", "PROSPECT", "PAUSED"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.client.findMany({ where: { isHidden: false, status: { in: ["ACTIVE", "PROSPECT", "PAUSED"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
 
   const leads: BrandLeadItem[] = rows.map((r) => ({

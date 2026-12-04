@@ -245,6 +245,9 @@ model Client {
   closingNote       String?
   // Owed but the client is on hold: shown apart, not part of what the team must close by the date.
   closingHold       Boolean         @default(false)
+  // Hidden from the client directory and the client pickers (Esther, Dec 4 2026, the duplicate "Linda Paola Ortiz":
+  // "esconder, luego vemos"). Nothing is deleted: the record, its contract and its contacts stay and open by direct link.
+  isHidden          Boolean         @default(false)
   // What the team should close next for this client ("metas de septiembre" note)
   focusNote         String?
   // Encargado/a (Esther, Nov 30 2026): the strategist who answers for this client; agenda conflict warnings go to them.
