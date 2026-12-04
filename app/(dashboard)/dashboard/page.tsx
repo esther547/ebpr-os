@@ -3,7 +3,7 @@ import { shortName } from "@/lib/short-name";
 import { ArrowUpRight, CalendarClock, Gauge, Target, TrendingUp } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { closingBoard, personalDue, GOAL_CLOSING, type ClosingRow } from "@/lib/goal-closing";
+import { closingBoard, closingShares, personalDue, GOAL_CLOSING, type ClosingRow } from "@/lib/goal-closing";
 import { canManageClients } from "@/lib/permissions";
 import { PageHeader } from "@/components/layout/header";
 import { StatTile } from "@/components/ui/stat-tile";
@@ -21,6 +21,8 @@ export const dynamic = "force-dynamic";
  * Dec 4 2026: November is over, so its pending goals and December's are one number per client again ("merge…
  * para que sea menos confuso"), and the weekly share became a fixed number per strategist until the closing date
  * (lib/goal-closing personalDue). The billing day stays as a note only admins see; it no longer holds goals back.
+ * Same day: each client's pending goals are split among those strategists ("divide el total… pero todos tienen que
+ * trabajar a todos"): every one has a part of every client; shown per client and per person (closingShares).
  */
 export default async function DashboardPage() {
   const user = await requireUser();
@@ -33,9 +35,15 @@ export default async function DashboardPage() {
     orderBy: { name: "asc" },
   });
   const [closing, each] = await Promise.all([closingBoard(clients, now), personalDue()]);
+  const shares = await closingShares(closing, each);
   const isAdmin = user.role === "SUPER_ADMIN";
   // A private personal number (Verónica's) is shown only to that person and to Esther.
-  const dueOf = (p: (typeof each.people)[number]) => (p.due && (!p.due.isPrivate || isAdmin || user.id === p.id) ? p.due : null);
+  const dueOf = (p: (typeof each.people)[number]) => {
+    if (!p.due || (p.due.isPrivate && !isAdmin && user.id !== p.id)) return null;
+    // With the clients split, what she has left is exactly the sum of her clients listed below.
+    const mine = shares.any && !p.due.isPrivate ? shares.byUser.get(p.id) : undefined;
+    return mine ? { ...p.due, missing: mine.reduce((n, c) => n + c.remaining, 0) } : p.due;
+  };
 
   const { dueLabel, dueShort, sinceShort } = GOAL_CLOSING;
   const P = GOAL_CLOSING.personal;
@@ -52,12 +60,16 @@ export default async function DashboardPage() {
     <span className={r.billKey < todayKey ? "font-medium text-amber-700" : "text-ink-secondary"}>Cobro {dayLabel(r.billKey)}{r.billKey < todayKey ? " · ya pasó: si cobraste, bórrala en el lápiz" : ""}</span>
   );
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-  const edit = (r: ClosingRow) => canEdit && <ClosingEdit clientId={r.id} clientName={r.name} pending={r.pending} closed={r.closed} owed={r.owed} note={r.note} hold={r.hold} dueLabel={dueLabel} billKey={isAdmin ? r.billKey : null} canBill={isAdmin} />;
+  const first = (name: string) => shortName(name, shares.sharers);
+  /** Admins split a client's pending goals among the strategists in the same pencil. */
+  const shareInputs = (r: ClosingRow) => (isAdmin ? shares.sharers.map((p) => ({ userId: p.id, name: first(p.name), remaining: shares.byClient.get(r.id)?.lines.find((l) => l.userId === p.id)?.remaining ?? 0 })) : undefined);
+  const edit = (r: ClosingRow) => canEdit && <ClosingEdit clientId={r.id} clientName={r.name} pending={r.pending} closed={r.closed} owed={r.owed} note={r.note} hold={r.hold} dueLabel={dueLabel} billKey={isAdmin ? r.billKey : null} canBill={isAdmin} shares={shareInputs(r)} />;
 
   const clientRow = (r: ClosingRow, i: number) => {
     const done = Math.min(r.closed, r.owed);
     const pct = r.owed > 0 ? Math.min(100, Math.round((done / r.owed) * 100)) : 0;
     const bill = billing(r);
+    const split = shares.byClient.get(r.id);
     return (
       <li key={r.id} className="px-5 py-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -85,6 +97,14 @@ export default async function DashboardPage() {
             ))}</>}
           </p>
         )}
+        {split && split.lines.length > 0 && (
+          <p className="mt-1 pl-10 text-xs text-ink-muted">
+            <span className="text-ink-secondary">Les toca:</span>{" "}{split.lines.map((l, k) => (
+              <span key={l.userId}>{k > 0 ? " · " : ""}{first(l.name)} <span className="tabular font-medium text-ink-primary">{l.remaining}</span></span>
+            ))}
+            {split.unassigned > 0 && <span className="text-amber-700"> · {split.unassigned} sin repartir</span>}
+          </p>
+        )}
       </li>
     );
   };
@@ -96,14 +116,14 @@ export default async function DashboardPage() {
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label={`Por cerrar al ${dueShort}`} value={closing.pending} hint={`de ${closing.owed} contadas desde el ${sinceShort} · ${closing.closed} ${plural(closing.closed, "cerrada", "cerradas")} desde entonces · noviembre y diciembre juntos`} icon={<Target />} tone={closing.pending === 0 ? "success" : "neutral"} />
         <StatTile label="Días que quedan" value={closing.daysLeft} hint={`${Math.round(weeksLeft * 10) / 10} semanas hasta el ${dueLabel}`} icon={<CalendarClock />} tone={closing.daysLeft <= 7 ? "warning" : "neutral"} />
-        <StatTile label={`Cada estratega, al ${dueShort}`} value={perPerson} hint={`${sharedNames.join(", ")}: ${perPerson} cada una de aquí al ${dueLabel} (${each.shared.quota} entre las ${each.shared.people}). Ya no es por semana`} icon={<TrendingUp />} tone="neutral" />
+        <StatTile label={`Cada estratega, al ${dueShort}`} value={perPerson} hint={shares.any ? `${sharedNames.join(", ")}: cada cliente repartido entre las ${each.shared.people} (${each.shared.quota} metas en total desde el ${P.sinceShort})` : `${sharedNames.join(", ")}: ${perPerson} cada una de aquí al ${dueLabel} (${each.shared.quota} entre las ${each.shared.people}). Ya no es por semana`} icon={<TrendingUp />} tone="neutral" />
         <StatTile label={`Cerradas desde el ${P.sinceShort}`} value={`${each.shared.closed} / ${each.shared.quota}`} hint={`lo que llevan entre las ${each.shared.people} de sus ${each.shared.quota}`} icon={<Gauge />} tone={each.shared.closed >= each.shared.quota ? "success" : "neutral"} />
       </div>
 
       <div className="mb-6 grid gap-4 lg:grid-cols-2">
         <Card padding="none" className="p-4 sm:p-5">
           <p className="eyebrow">Meta de cada estratega · al {dueLabel}</p>
-          <p className="mt-0.5 text-xs text-ink-muted">Un número fijo por persona desde el {P.sinceShort}; baja con cada meta que cierra. Ya no hay número semanal.</p>
+          <p className="mt-0.5 text-xs text-ink-muted">{shares.any ? <>Todas trabajan a todos los clientes: las metas pendientes de cada cliente están repartidas entre ellas. Debajo de cada una, cuántas le tocan de cada cliente; baja con cada meta que cierra.</> : <>Un número fijo por persona desde el {P.sinceShort}; baja con cada meta que cierra.</>}</p>
           <ul className="mt-3 space-y-2.5">
             {each.people.map((p) => { const d = dueOf(p); const pct = d ? Math.min(100, Math.round((p.closed / Math.max(1, d.quota)) * 100)) : 0; return (
               <li key={p.id} className="text-sm">
@@ -115,6 +135,13 @@ export default async function DashboardPage() {
                 <p className="mt-0.5 pl-[7.75rem] text-xs text-ink-muted">
                   {d ? (d.missing === 0 ? <span className="text-emerald-700">Cumplió su meta.</span> : <>Le faltan <span className="font-medium text-ink-primary">{d.missing}</span> para el {dueLabel}.</>) : <>{p.closed} {plural(p.closed, "cerrada", "cerradas")} desde el {P.sinceShort}.</>}
                 </p>
+                {(shares.byUser.get(p.id)?.length ?? 0) > 0 && (
+                  <p className="mt-1 pl-[7.75rem] text-xs leading-relaxed text-ink-muted">
+                    {shares.byUser.get(p.id)!.map((c, k) => (
+                      <span key={c.clientId}>{k > 0 ? " · " : ""}<Link href={`/clients/${c.clientId}/deliverables`} className="hover:text-ink-primary hover:underline">{c.clientName}</Link> <span className="tabular font-medium text-ink-primary">{c.remaining}</span></span>
+                    ))}
+                  </p>
+                )}
               </li>); })}
           </ul>
         </Card>

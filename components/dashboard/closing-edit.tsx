@@ -22,10 +22,12 @@ type Props = {
   /** Admins only: the day the client is billed (yyyy-MM-dd). A note for Esther; it does not change the count. */
   billKey?: string | null;
   canBill?: boolean;
+  /** Admins only: how the pending goals are split among the strategists (what each one has left today). */
+  shares?: { userId: string; name: string; remaining: number }[];
 };
 
 /** Dashboard: correct how many goals a client still owes for the year-end count (or take it out of the count). */
-export function ClosingEdit({ clientId, clientName, pending, closed, owed, note, hold, dueLabel, billKey = null, canBill = false }: Props) {
+export function ClosingEdit({ clientId, clientName, pending, closed, owed, note, hold, dueLabel, billKey = null, canBill = false, shares }: Props) {
   const router = useRouter();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
@@ -34,6 +36,10 @@ export function ClosingEdit({ clientId, clientName, pending, closed, owed, note,
   const [draft, setDraft] = useState(note ?? "");
   const [onHold, setOnHold] = useState(hold);
   const [saving, setSaving] = useState(false);
+  const [parts, setParts] = useState<Record<string, string>>(() => Object.fromEntries((shares ?? []).map((p) => [p.userId, String(p.remaining)])));
+  const partsSum = (shares ?? []).reduce((n, p) => n + (Number(parts[p.userId]) || 0), 0);
+  /** Everyone works every client: the pending number in equal parts, the odd ones to the first names. */
+  const splitEvenly = () => { const n = Math.max(0, Number(value) || 0); const k = shares?.length ?? 0; if (!k) return; setParts(Object.fromEntries(shares!.map((p, i) => [p.userId, String(Math.floor(n / k) + (i < n % k ? 1 : 0))]))); };
 
   async function save(remove = false) {
     const n = Number(value);
@@ -49,6 +55,11 @@ export function ClosingEdit({ clientId, clientName, pending, closed, owed, note,
         body: JSON.stringify(remove ? { closingOwed: null, closingOwedDec: null, closingNote: null, closingHold: false, ...(canBill ? { closingBillKey: null } : {}) } : { closingOwed: total, closingOwedDec: null, closingNote: draft.trim() || null, closingHold: onHold, ...(canBill ? { closingBillKey: bill || null } : {}) }),
       });
       if (!res.ok) throw new Error();
+      if (shares?.length) {
+        const body = Object.fromEntries(shares.map((p) => [p.userId, remove ? 0 : Math.max(0, Math.floor(Number(parts[p.userId]) || 0))]));
+        const r2 = await fetch(`/api/clients/${clientId}/closing-shares`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shares: body }) });
+        if (!r2.ok) throw new Error();
+      }
       toast({ title: remove ? `${clientName}: fuera del conteo` : `${clientName}: ${n} meta${n === 1 ? "" : "s"} pendiente${n === 1 ? "" : "s"}`, variant: "success" });
       setOpen(false);
       router.refresh();
@@ -69,6 +80,19 @@ export function ClosingEdit({ clientId, clientName, pending, closed, owed, note,
           <FormGroup label="Metas pendientes hoy" htmlFor="ce-n" description="Lo que quedó de noviembre y lo de diciembre, en un solo número. 0 = está al día.">
             <Input id="ce-n" type="number" min={0} max={200} value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
           </FormGroup>
+          {shares && shares.length > 0 && (
+            <FormGroup label="Reparto entre las estrategas" description={`Cuántas de estas metas le tocan a cada una. Suman ${partsSum}${value.trim() !== "" && partsSum !== Number(value) ? ` — no coincide con las ${Number(value) || 0} pendientes` : ""}.`}>
+              <div className="grid grid-cols-2 gap-2">
+                {shares.map((p) => (
+                  <label key={p.userId} className="flex items-center gap-2 text-sm text-ink-secondary">
+                    <span className="w-20 shrink-0 truncate">{p.name}</span>
+                    <Input type="number" min={0} max={200} value={parts[p.userId] ?? ""} onChange={(e) => setParts((cur) => ({ ...cur, [p.userId]: e.target.value }))} aria-label={`Metas de ${clientName} para ${p.name}`} />
+                  </label>
+                ))}
+              </div>
+              <button type="button" onClick={splitEvenly} className="mt-2 text-xs font-medium text-accent2 hover:underline">Repartir parejo</button>
+            </FormGroup>
+          )}
           {canBill && (
             <FormGroup label="Fecha de cobro" htmlFor="ce-bill" description="Solo tú la ves. Es un recordatorio: no cambia el conteo. Bórrala cuando cobres.">
               <div className="flex items-center gap-2">

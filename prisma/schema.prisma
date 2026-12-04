@@ -154,6 +154,7 @@ model User {
   assignedDeliverables  Deliverable[]              @relation("DeliverableAssignee")
   closedDeliverables    Deliverable[]              @relation("DeliverableClosedBy")
   ledClients            Client[]                   @relation("ClientLead")
+  closingShares         ClosingShare[]
   assignedTasks         Task[]                     @relation("TaskAssignee")
   createdTasks          Task[]                     @relation("TaskCreator")
   runnerAssignments     RunnerAssignment[]
@@ -253,6 +254,7 @@ model Client {
   // Encargado/a (Esther, Nov 30 2026): the strategist who answers for this client; agenda conflict warnings go to them.
   leadId            String?
   lead              User?           @relation("ClientLead", fields: [leadId], references: [id], onDelete: SetNull)
+  closingShares     ClosingShare[]
   // Google Doc with the client's agenda (events/appearances)
   agendaDocUrl      String?
   // Last successful regeneration of that Doc from the portal
@@ -1481,6 +1483,23 @@ model TimeEntry {
 
   @@index([userId, startedAt])
   @@map("time_entries")
+}
+
+/// Year-end count: how many of a client's goals one strategist is asked to close (Esther, Dec 4 2026: "divide los
+/// clientes entre los estrategas"). `goals` is counted from GOAL_CLOSING.personal.since: what that person still has to
+/// close for the client today is `goals` minus what they closed for it since then.
+model ClosingShare {
+  id        String   @id @default(cuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goals     Int
+  updatedAt DateTime @updatedAt
+
+  @@unique([clientId, userId])
+  @@index([userId])
+  @@map("closing_shares")
 }
 
 /// A client's service period ("Mes 1", "Mes 2"…): the unit the client pays for. Periods are

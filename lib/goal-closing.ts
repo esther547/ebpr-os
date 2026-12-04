@@ -171,23 +171,30 @@ export type StrategistDue = {
  * Each strategist's own number until the closing date (Esther, Dec 4 2026 — it replaces the weekly share): a fixed
  * quota per person (GOAL_CLOSING.personal.quotas) minus the goals they secured since it was set. A goal counts for
  * whoever closed it (else its assignee) once it enters the count after that moment: closed after it, or registered
- * after it with an earlier closing day.
+ * after it with an earlier closing day. Once the clients are split among them (ClosingShare), a person's number is
+ * the sum of her parts, so it follows the clients when Esther changes one; the fixed quota is the fallback.
  */
-export async function personalDue(): Promise<{ people: { id: string; name: string; closed: number; due: StrategistDue | null }[]; shared: { quota: number; closed: number; people: number } }> {
+export async function personalDue(): Promise<{ people: { id: string; name: string; closed: number; due: StrategistDue | null }[]; shared: { quota: number; closed: number; people: number }; closedByClient: Map<string, number> }> {
   const P = GOAL_CLOSING.personal;
   const people = await db.user.findMany({ where: { isActive: true, role: { in: STRATEGIST_ROLES } }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } });
   const goals = await db.deliverable.findMany({
     where: { status: { not: "CANCELLED" }, isInternal: false, OR: [{ closedAt: { gte: P.since } }, { createdAt: { gte: P.since }, closedAt: { gte: GOAL_CLOSING.since } }] },
-    select: { goalValue: true, closedBy: { select: { id: true, role: true, email: true } }, assignee: { select: { id: true, role: true, email: true } } },
+    select: { clientId: true, goalValue: true, closedBy: { select: { id: true, role: true, email: true } }, assignee: { select: { id: true, role: true, email: true } } },
   });
   const closed = new Map<string, number>();
+  /** "clientId|userId" → what that person closed for that client since the personal numbers were set. */
+  const closedByClient = new Map<string, number>();
   for (const g of goals) {
     const who = countsAsStrategist(g.closedBy) ? g.closedBy!.id : countsAsStrategist(g.assignee) ? g.assignee!.id : null;
-    if (who) closed.set(who, (closed.get(who) ?? 0) + (g.goalValue ?? 1));
+    if (!who) continue;
+    closed.set(who, (closed.get(who) ?? 0) + (g.goalValue ?? 1));
+    closedByClient.set(`${g.clientId}|${who}`, (closedByClient.get(`${g.clientId}|${who}`) ?? 0) + (g.goalValue ?? 1));
   }
+  const parts = new Map((await db.closingShare.groupBy({ by: ["userId"], _sum: { goals: true } })).map((r) => [r.userId, r._sum.goals ?? 0]));
   const rows = people.map((p) => {
     const email = p.email.toLowerCase();
-    const quota = P.quotas[email];
+    const fixed = P.quotas[email];
+    const quota = fixed !== undefined && !P.privateEmails.includes(email) && (parts.get(p.id) ?? 0) > 0 ? parts.get(p.id)! : fixed;
     const done = closed.get(p.id) ?? 0;
     return { id: p.id, name: p.name, closed: done, due: quota === undefined ? null : { quota, closed: done, missing: Math.max(0, quota - done), isPrivate: P.privateEmails.includes(email) } };
   });
@@ -196,5 +203,34 @@ export async function personalDue(): Promise<{ people: { id: string; name: strin
   return {
     people: rows.sort((a, b) => Number(!!b.due) - Number(!!a.due) || (b.due?.missing ?? 0) - (a.due?.missing ?? 0) || a.name.localeCompare(b.name, "es")),
     shared: { quota: open.reduce((n, r) => n + r.due!.quota, 0), closed: open.reduce((n, r) => n + Math.min(r.due!.closed, r.due!.quota), 0), people: open.length },
+    closedByClient,
   };
+}
+
+export type ShareLine = { userId: string; name: string; remaining: number };
+export type ClientShares = { lines: ShareLine[]; /** Pending goals of the client nobody has been given. */ unassigned: number };
+
+/**
+ * Who closes what, client by client (Esther, Dec 4 2026: "divide el total de metas… pero todos tienen que trabajar
+ * a todos": every client's pending goals in equal parts among the strategists). Each stored
+ * share (ClosingShare.goals) counts from GOAL_CLOSING.personal.since; what a person still has to close for a client is
+ * that share minus what they closed for it since. When someone else closes a goal of the client (Esther, Verónica,
+ * another strategist), the client's pending number drops and the largest remaining share drops with it, so the
+ * shares of a client never add up to more than it still owes. Only people with a public personal number take part.
+ */
+export async function closingShares(board: ClosingBoard, due: Awaited<ReturnType<typeof personalDue>>): Promise<{ sharers: { id: string; name: string }[]; byClient: Map<string, ClientShares>; byUser: Map<string, { clientId: string; clientName: string; remaining: number }[]>; /** True once any client has been split. */ any: boolean }> {
+  const sharers = due.people.filter((p) => p.due && !p.due.isPrivate).map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const rows = sharers.length ? await db.closingShare.findMany({ where: { userId: { in: sharers.map((p) => p.id) } }, select: { clientId: true, userId: true, goals: true } }) : [];
+  const stored = new Map(rows.map((r) => [`${r.clientId}|${r.userId}`, r.goals]));
+  const byClient = new Map<string, ClientShares>();
+  const byUser = new Map<string, { clientId: string; clientName: string; remaining: number }[]>(sharers.map((p) => [p.id, []]));
+  for (const r of board.rows) {
+    const lines = sharers.map((p) => ({ userId: p.id, name: p.name, remaining: Math.max(0, (stored.get(`${r.id}|${p.id}`) ?? 0) - (due.closedByClient.get(`${r.id}|${p.id}`) ?? 0)) }));
+    let total = lines.reduce((n, l) => n + l.remaining, 0);
+    while (total > r.pending) { const top = lines.reduce((a, b) => (b.remaining > a.remaining ? b : a)); top.remaining--; total--; }
+    byClient.set(r.id, { lines: lines.filter((l) => l.remaining > 0), unassigned: Math.max(0, r.pending - total) });
+    for (const l of lines) if (l.remaining > 0) byUser.get(l.userId)!.push({ clientId: r.id, clientName: r.name, remaining: l.remaining });
+  }
+  for (const list of byUser.values()) list.sort((a, b) => b.remaining - a.remaining || a.clientName.localeCompare(b.clientName, "es"));
+  return { sharers, byClient, byUser, any: rows.length > 0 };
 }
