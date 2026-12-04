@@ -193,6 +193,8 @@ function AgendaRow({
     month: "2-digit",
     day: "2-digit",
     year: "2-digit",
+    // This page renders on the server (UTC): without the agency's zone an evening pauta moved to the next day.
+    timeZone: "America/New_York",
   });
 
   const formatTime = (d: Date | null) => {
@@ -201,6 +203,7 @@ function AgendaRow({
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
+      timeZone: "America/New_York",
     });
   };
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { addDaysKey, dayKeyInTz, pautaHour } from "@/components/runners/miami-time";
 
 // Public iCal feed — accessed via token for Google Calendar / Apple Calendar sync.
 //   Runner feed:  /api/calendar?token=USER_ID        (only that runner's own assignments)
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest) {
   }
 
   let assignments: Assignment[] = [];
-  let deliverables: { id: string; title: string; dueDate: Date | null; type: string; status: string; updatedAt: Date }[] = [];
+  let deliverables: { id: string; title: string; dueDate: Date | null; eventTime: Date | null; type: string; status: string; updatedAt: Date }[] = [];
   let calendarName = "EBPR";
   let clientNames = new Map<string, string>();
   let isRunnerFeed = false;
@@ -102,7 +103,7 @@ export async function GET(req: NextRequest) {
         status: { not: "CANCELLED" },
         dueDate: { not: null },
       },
-      select: { id: true, title: true, dueDate: true, type: true, status: true, updatedAt: true },
+      select: { id: true, title: true, dueDate: true, eventTime: true, type: true, status: true, updatedAt: true },
       orderBy: { dueDate: "asc" },
     });
   }
@@ -120,9 +121,12 @@ export async function GET(req: NextRequest) {
 
   for (const a of assignments) {
     // The event starts at arrival (if set) and runs through on-air + 2h.
-    const start = a.arrivalTime ?? a.eventDate;
-    const main = a.eventTime ?? a.eventDate;
+    // A pauta saved with the day only has no hour: it goes in as an all-day event, never at the placeholder's 7:00 AM.
+    const timed = !!pautaHour(a);
+    const start = a.arrivalTime ?? a.eventTime ?? a.eventDate;
+    const main = a.eventTime ?? a.arrivalTime ?? a.eventDate;
     const end = new Date(Math.max(main.getTime(), start.getTime()) + 2 * 60 * 60 * 1000);
+    const day = dayKeyInTz(a.eventDate);
 
     const description = [
       a.clientId && clientNames.get(a.clientId) ? `Client: ${clientNames.get(a.clientId)}` : null,
@@ -140,8 +144,13 @@ export async function GET(req: NextRequest) {
     lines.push("BEGIN:VEVENT");
     lines.push(`UID:ebpr-assignment-${a.id}@ebpublicrelations.com`);
     lines.push(`DTSTAMP:${formatICalDate(a.updatedAt)}`);
-    lines.push(`DTSTART:${formatICalDate(start)}`);
-    lines.push(`DTEND:${formatICalDate(end)}`);
+    if (timed) {
+      lines.push(`DTSTART:${formatICalDate(start)}`);
+      lines.push(`DTEND:${formatICalDate(end)}`);
+    } else {
+      lines.push(`DTSTART;VALUE=DATE:${day.replace(/-/g, "")}`);
+      lines.push(`DTEND;VALUE=DATE:${addDaysKey(day, 1).replace(/-/g, "")}`);
+    }
     lines.push(`SUMMARY:${escapeIcal(a.eventName)}`);
     lines.push(`DESCRIPTION:${escapeIcal(description)}`);
     const location = [a.venueName, a.venueAddress || a.location].filter(Boolean).join(", ");
@@ -152,14 +161,16 @@ export async function GET(req: NextRequest) {
 
   for (const d of deliverables) {
     if (!d.dueDate) continue;
-    const dtStart = formatICalDate(d.dueDate);
-    const dtEnd = formatICalDate(new Date(d.dueDate.getTime() + 60 * 60 * 1000));
+    // The goal's own hour when it has one; with the day only it is an all-day event (the due date is a day, not an hour).
+    const dDay = d.dueDate.toISOString().slice(0, 10);
+    const dtStart = d.eventTime ? `:${formatICalDate(d.eventTime)}` : `;VALUE=DATE:${dDay.replace(/-/g, "")}`;
+    const dtEnd = d.eventTime ? `:${formatICalDate(new Date(d.eventTime.getTime() + 60 * 60 * 1000))}` : `;VALUE=DATE:${addDaysKey(dDay, 1).replace(/-/g, "")}`;
 
     lines.push("BEGIN:VEVENT");
     lines.push(`UID:ebpr-deliverable-${d.id}@ebpublicrelations.com`);
     lines.push(`DTSTAMP:${formatICalDate(d.updatedAt)}`);
-    lines.push(`DTSTART:${dtStart}`);
-    lines.push(`DTEND:${dtEnd}`);
+    lines.push(`DTSTART${dtStart}`);
+    lines.push(`DTEND${dtEnd}`);
     lines.push(`SUMMARY:${escapeIcal(`[${d.type.replace(/_/g, " ")}] ${d.title}`)}`);
     lines.push(`DESCRIPTION:${escapeIcal(`Status: ${d.status}`)}`);
     lines.push("END:VEVENT");

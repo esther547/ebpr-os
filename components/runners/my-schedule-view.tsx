@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Badge, statusTone, humanize } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
-import { addDaysKey, formatDayKey, formatInTz } from "@/components/runners/miami-time";
+import { addDaysKey, formatDayKey, formatInTz, isDateOnly } from "@/components/runners/miami-time";
 import { groupByEvent, memberLines } from "./event-grouping";
 
 export type ScheduleItem = {
@@ -213,7 +213,7 @@ export function MyScheduleView({
                                 {a.arrivalTime ? "· " : ""}On Air {formatInTz(a.eventTime, TIME)}
                               </span>
                             ) : !a.arrivalTime ? (
-                              <span>{formatInTz(a.eventDate, TIME)}</span>
+                              <span>{isDateOnly(a.eventDate) ? "Time TBD" : formatInTz(a.eventDate, TIME)}</span>
                             ) : null}
                           </div>
 

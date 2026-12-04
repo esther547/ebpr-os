@@ -117,6 +117,25 @@ export function formatInTz(
   );
 }
 
+/**
+ * A pauta saved with only its day keeps noon UTC in `eventDate`. That is a placeholder, never an hour:
+ * read as a time it shows 7:00 AM (8:00 AM in summer) in Miami.
+ */
+export function isDateOnly(d: Date | string): boolean {
+  const x = new Date(d);
+  return x.getUTCHours() === 12 && x.getUTCMinutes() === 0 && x.getUTCSeconds() === 0 && x.getUTCMilliseconds() === 0;
+}
+
+/**
+ * The hour a pauta really has: on air, else arrival, else the hour its date carries.
+ * Null = saved with the day only, so there is no hour to show yet.
+ */
+export function pautaHour(p: { eventDate: Date | string; eventTime?: Date | string | null; arrivalTime?: Date | string | null }): Date | null {
+  if (p.eventTime) return new Date(p.eventTime);
+  if (p.arrivalTime) return new Date(p.arrivalTime);
+  return isDateOnly(p.eventDate) ? null : new Date(p.eventDate);
+}
+
 /** Inclusive-start / exclusive-end instants covering one Miami calendar day. */
 export function dayBounds(dayKey: string): { gte: Date; lt: Date } {
   return { gte: tzMidnight(dayKey), lt: tzMidnight(addDaysKey(dayKey, 1)) };

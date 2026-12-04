@@ -7,6 +7,7 @@ import {
   dayOfWeekForKey,
   formatDayKey,
   formatInTz,
+  isDateOnly,
   minutesOfDayInTz,
   tzMidnight,
   weekStartKey,
@@ -92,20 +93,6 @@ type Context = {
 type Cause = "override" | "no-weekly" | "window" | "conflict";
 
 // ─── Time helpers ────────────────────────────────────────────────────────
-
-/**
- * True when the instant is the project's "date only" marker (12:00:00.000 UTC,
- * written by parseDateInput). Such a row carries a calendar day but no real
- * time of day.
- */
-function isDateOnly(d: Date): boolean {
-  return (
-    d.getUTCHours() === 12 &&
-    d.getUTCMinutes() === 0 &&
-    d.getUTCSeconds() === 0 &&
-    d.getUTCMilliseconds() === 0
-  );
-}
 
 /**
  * The activity's block in minutes from Miami midnight, padded at the end.

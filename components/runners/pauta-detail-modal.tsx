@@ -4,7 +4,7 @@ import { CalendarPlus, Clock, MapPin, User, Users, FileText, Lock, Pencil, Trash
 import { Modal } from "@/components/ui/modal";
 import { Badge, statusTone, humanize } from "@/components/ui/badge";
 import { Button } from "@/components/ui/form-field";
-import { formatDayKey, formatInTz } from "@/components/runners/miami-time";
+import { formatDayKey, formatInTz, isDateOnly } from "@/components/runners/miami-time";
 import { googleCalendarUrl } from "@/lib/calendar-links";
 import type { ScheduleAssignment } from "./runner-schedule-view";
 import { memberTime, timesDiffer } from "./event-grouping";
@@ -52,7 +52,7 @@ export function PautaDetailModal({ pauta, members, onClose, onEdit, onDelete }: 
                 {/* Clients with different hours: each one's hour is on its own line below. */}
                 <p className={showTimes ? "hidden" : "text-ink-secondary"}>
                   {p.arrivalTime && <>Arrive {formatInTz(p.arrivalTime, TIME)} · </>}
-                  {p.eventTime ? <>On Air {formatInTz(p.eventTime, TIME)}</> : !p.arrivalTime ? formatInTz(p.eventDate, TIME) : null}
+                  {p.eventTime ? <>On Air {formatInTz(p.eventTime, TIME)}</> : !p.arrivalTime ? (isDateOnly(p.eventDate) ? "Time TBD" : formatInTz(p.eventDate, TIME)) : null}
                 </p>
               </div>
             </div>

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { EBPRLogoHorizontal } from "@/components/brand/ebpr-logo";
 import { monthLabel, DELIVERABLE_TYPE_LABELS, DELIVERABLE_STATUS_LABELS } from "@/lib/utils";
 import { Trophy, Target, TrendingUp, Calendar, MapPin } from "lucide-react";
-import { currentMonthYearInTz, formatInTz } from "@/components/runners/miami-time";
+import { currentMonthYearInTz, formatInTz, pautaHour } from "@/components/runners/miami-time";
 import { Card } from "@/components/ui/card";
 import { Badge, statusTone } from "@/components/ui/badge";
 import { StatTile } from "@/components/ui/stat-tile";
@@ -189,12 +189,12 @@ export default async function CampaignMonitorPage({ params }: Params) {
                       <div className="mt-1 flex flex-col gap-1 text-xs text-ink-secondary sm:flex-row sm:flex-wrap sm:gap-x-4">
                         <span className="flex items-center gap-1.5">
                           <Calendar className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                          {formatInTz(a.eventTime ?? a.eventDate, {
+                          {formatInTz(pautaHour(a) ?? a.eventDate, {
                             weekday: "short",
                             month: "short",
                             day: "numeric",
-                            hour: "numeric",
-                            minute: "2-digit",
+                            // No hour saved yet: the day alone, never the placeholder's 7:00 AM.
+                            ...(pautaHour(a) ? { hour: "numeric" as const, minute: "2-digit" as const } : {}),
                           })}
                         </span>
                         {(a.venueName || a.location) && (

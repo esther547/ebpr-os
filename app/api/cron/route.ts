@@ -7,6 +7,7 @@ import {
   dayKeyInTz,
   formatDayKey,
   formatInTz,
+  pautaHour,
   tzMidnight,
 } from "@/components/runners/miami-time";
 import { syncAllAgendaDocs, type AgendaDocSyncReport } from "@/lib/google-docs-writer";
@@ -86,12 +87,16 @@ export async function GET(req: NextRequest) {
   }) => {
     const parts: string[] = [];
     if (a.arrivalTime) parts.push(`arrive ${formatInTz(a.arrivalTime, TIME)}`);
-    const start = a.eventTime ?? a.eventDate;
-    parts.push(`${a.arrivalTime ? "on air " : "at "}${formatInTz(start, TIME)}`);
+    // A pauta saved with the day only has no hour: say so instead of printing the placeholder's 7:00 AM.
+    const start = a.eventTime ?? (a.arrivalTime ? null : pautaHour(a));
+    if (start) parts.push(`${a.arrivalTime ? "on air " : "at "}${formatInTz(start, TIME)}`);
+    else if (!a.arrivalTime) parts.push("time TBD");
     const place = a.venueName || a.location;
     if (place) parts.push(place);
     return parts.join(" · ");
   };
+
+  const hourLabel = (a: { eventDate: Date; eventTime: Date | null; arrivalTime: Date | null }) => { const h = pautaHour(a); return h ? formatInTz(h, TIME) : "time TBD"; };
 
   // ── 1. Runner Reminders (24h before) ──────────────────────
   const tomorrowAssignments = await db.runnerAssignment.findMany({
@@ -207,7 +212,7 @@ export async function GET(req: NextRequest) {
         const b = assignments[j];
         // Stable pair id regardless of ordering
         const pair = [a.id, b.id].sort().join(",");
-        const message = `${a.runner?.name ?? "A runner"} has overlapping assignments on ${formatDayKey(dayKey, "EEE, MMM d")}: "${a.eventName}" (${formatInTz(a.eventTime ?? a.eventDate, TIME)}) and "${b.eventName}" (${formatInTz(b.eventTime ?? b.eventDate, TIME)})`;
+        const message = `${a.runner?.name ?? "A runner"} has overlapping assignments on ${formatDayKey(dayKey, "EEE, MMM d")}: "${a.eventName}" (${hourLabel(a)}) and "${b.eventName}" (${hourLabel(b)})`;
         for (const admin of admins) {
           const created = await notifyOnce({
             userId: admin.id,

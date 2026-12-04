@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CalendarX2, ChevronLeft, ChevronRight, MapPin, UserPlus, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { addDaysKey, formatDayKey, formatInTz } from "@/components/runners/miami-time";
+import { addDaysKey, formatDayKey, formatInTz, pautaHour } from "@/components/runners/miami-time";
 import { Badge, statusTone, humanize } from "@/components/ui/badge";
 import { Button } from "@/components/ui/form-field";
 import { Card } from "@/components/ui/card";
@@ -185,6 +185,8 @@ export function RunnerScheduleView({
               .sort(
                 (a, b) =>
                   Number(!!a.runnerId) - Number(!!b.runnerId) ||
+                  // By the pauta's real hour; the ones with no hour yet go last.
+                  (pautaHour(a)?.getTime() ?? Infinity) - (pautaHour(b)?.getTime() ?? Infinity) ||
                   a.eventDate.localeCompare(b.eventDate)
               );
             const isToday = key === todayKey;
@@ -247,7 +249,7 @@ export function RunnerScheduleView({
                         >
                           <div className="mb-1 flex items-center justify-between gap-1.5">
                             <span className="text-2xs font-semibold tabular text-ink-secondary">
-                              {formatInTz(a.eventDate, TIME)}
+                              {pautaHour(a) ? formatInTz(pautaHour(a)!, TIME) : "Time TBD"}
                             </span>
                             {needsRunner ? (
                               <Badge tone="danger" size="xs" dot>
