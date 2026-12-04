@@ -5,33 +5,44 @@
  */
 import { db } from "@/lib/db";
 import { periodBoard } from "@/lib/service-periods";
-import { FORMER_STRATEGIST_EMAILS, STRATEGIST_ROLES, countsAsStrategist } from "@/lib/strategist-report";
+import { STRATEGIST_ROLES, countsAsStrategist } from "@/lib/strategist-report";
 import { dayKeyInTz } from "@/components/runners/miami-time";
 
 export const GOAL_CLOSING = {
   label: "Cierre 2026",
   /** The moment of Esther's count (recounted Nov 23 2026, client by client): goals secured after it reduce what is owed. */
   since: new Date("2026-11-23T16:50:00Z"),
-  /** Her first count (Nov 16): what a strategist left unclosed that week against the weekly share of then stays theirs. */
-  firstCount: { weekKey: "2026-11-16", weeklyShare: 9 },
   /** Last day of the year's work (Miami). */
   dueKey: "2026-12-15",
   dueLabel: "15 de diciembre",
   dueShort: "15 dic",
   sinceShort: "23 nov",
-  /** Esther, Nov 16 2026: Verónica closes 12 and Esther 8; everything else is split among the other strategists. */
-  fixedQuotas: { "veronicaf@ebmanagement.io": 12, "esther@ebmanagement.io": 8 } as Record<string, number>,
   /**
-   * Strategists who joined after the count started (Melina, Dec 2 2026): they take no part of the split and carry
-   * nothing over, so nobody else's weekly number moves when they are added. What they close still counts for the
-   * team and for the client. Esther decides if and when one of them enters the split.
+   * Esther, Dec 4 2026: "en vez de que sea por semana pon en cada estratega — Melina, Pao, Pao y Ani — 132 metas
+   * entre ellas, y a Vero ponle 7". A fixed personal number from that day to the closing date: the 132 goals still
+   * pending when she asked, shared in four (33 each). No weekly figure and nothing carried from before.
    */
-  notInSplit: ["melina@ebmanagement.io"] as string[],
+  personal: {
+    /** The moment the 132 were counted: a goal that enters the count after it comes off its closer's number. */
+    since: new Date("2026-12-04T19:09:00Z"),
+    sinceShort: "4 dic",
+    quotas: {
+      "melina@ebmanagement.io": 33,
+      "paolaprecilla@ebmanagement.io": 33,
+      "pferreira@ebmanagement.io": 33,
+      "aduran@ebmanagement.io": 33,
+      "veronicaf@ebmanagement.io": 7,
+    } as Record<string, number>,
+    /** Personal numbers only that person and Esther may see. */
+    privateEmails: ["veronicaf@ebmanagement.io"] as string[],
+  },
   /**
    * Esther, Nov 23 2026: "separar noviembre y diciembre — cobrar diciembre antes de adelantar metas de diciembre".
    * Once a client carries a December number (closingOwedDec), the count splits: November is due on novDueKey and
-   * December is due on dueKey. New goals pay November first; only the surplus counts for December. A client's
-   * December goals wait while it has a billing day (closingBillKey); the rest can be worked already.
+   * December is due on dueKey. New goals pay November first; only the surplus counts for December.
+   * Dec 4 2026: November is over and she asked to merge both parts ("para que sea menos confuso"): every client's
+   * December number was added to closingOwed and closingOwedDec cleared, so the count is one again. The split is
+   * still computed below for a client that carries a December number, but the dashboard no longer offers it.
    */
   novDueKey: "2026-11-30",
   novDueLabel: "30 de noviembre",
@@ -80,7 +91,6 @@ export type ClosingBoard = {
   byStrategist: { id: string | null; name: string; goals: number }[];
 };
 
-const mondayOf = (dayKey: string) => { const d = new Date(`${dayKey}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 const daysBetween = (a: string, b: string) => Math.round((new Date(`${b}T00:00:00Z`).getTime() - new Date(`${a}T00:00:00Z`).getTime()) / 86_400_000);
 
 export async function closingBoard(clients: { id: string; name: string; closingOwed: number | null; closingOwedDec?: number | null; closingBillKey?: string | null; closingNote: string | null; closingHold: boolean }[], now = new Date()): Promise<ClosingBoard> {
@@ -148,112 +158,43 @@ export async function closingBoard(clients: { id: string; name: string; closingO
   };
 }
 
-/** Strategists whose weekly number never carries over (Esther, Nov 20 2026: "con todos los estrategas menos conmigo"). */
-const NO_CARRY_OVER = ["esther@ebmanagement.io"];
-
 export type StrategistDue = {
-  /** Their share of one week. */
-  base: number;
-  /** What they left unclosed in earlier weeks of the count: it stays theirs. */
-  carried: number;
-  /** What they owe this week: base + carried. */
-  due: number;
+  /** Their fixed number from GOAL_CLOSING.personal.since to the closing date. */
+  quota: number;
   closed: number;
   missing: number;
-  /** What next week becomes if this one ends as it stands. */
-  next: number;
-  /** A fixed personal number (GOAL_CLOSING.fixedQuotas): only that person and Esther may see it. */
+  /** Only that person and Esther may see it. */
   isPrivate: boolean;
 };
 
-
 /**
- * What each strategist owes per week until the closing date, person by person (Esther, Nov 20 2026): the weekly
- * share is fixed from her count, and whatever someone does not close in a week is added to THEIR next week
- * ("Ayax está en 3 esta semana → la semana que viene le tocan las que no cumplió"). Verónica and Esther carry
- * their own fixed totals (GOAL_CLOSING.fixedQuotas — private); Esther has no carry-over at all.
- * Weeks are Monday–Sunday in Miami and goals count by closing day, exactly like the weekly pace card.
- * When the count is split, November's share is spread over the weeks up to Nov 30 and the open December goals
- * over the weeks up to the closing date; December goals waiting to be billed are not asked of anyone yet.
+ * Each strategist's own number until the closing date (Esther, Dec 4 2026 — it replaces the weekly share): a fixed
+ * quota per person (GOAL_CLOSING.personal.quotas) minus the goals they secured since it was set. A goal counts for
+ * whoever closed it (else its assignee) once it enters the count after that moment: closed after it, or registered
+ * after it with an earlier closing day.
  */
-export async function weeklyDue(board: ClosingBoard, now = new Date()): Promise<{ base: number; strategists: number; rows: Map<string, StrategistDue>; isLastWeek: boolean }> {
-  const people = (await db.user.findMany({ where: { isActive: true, role: { in: STRATEGIST_ROLES } }, select: { id: true, email: true } })).filter((p) => !GOAL_CLOSING.notInSplit.includes(p.email.toLowerCase()));
-  const fixedOf = (email: string) => GOAL_CLOSING.fixedQuotas[email.toLowerCase()];
-  const others = people.filter((p) => fixedOf(p.email) === undefined).length;
-  const sinceKey = dayKeyInTz(GOAL_CLOSING.since);
-  const startWeek = mondayOf(sinceKey);
-  const thisWeek = mondayOf(dayKeyInTz(now));
-  const weeksDone = Math.max(0, Math.round(daysBetween(startWeek, thisWeek) / 7));
-
-  // Before this count there was the first one: what someone left unclosed then is still theirs.
-  const first = GOAL_CLOSING.firstCount;
-  const firstWeeks = Math.max(0, Math.round(daysBetween(first.weekKey, startWeek) / 7));
+export async function personalDue(): Promise<{ people: { id: string; name: string; closed: number; due: StrategistDue | null }[]; shared: { quota: number; closed: number; people: number } }> {
+  const P = GOAL_CLOSING.personal;
+  const people = await db.user.findMany({ where: { isActive: true, role: { in: STRATEGIST_ROLES } }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } });
   const goals = await db.deliverable.findMany({
-    where: { closedAt: { gte: new Date(`${first.weekKey < startWeek ? first.weekKey : startWeek}T04:00:00Z`) }, status: { not: "CANCELLED" }, isInternal: false },
-    select: { closedAt: true, goalValue: true, closedBy: { select: { id: true, role: true, email: true } }, assignee: { select: { id: true, role: true, email: true } } },
+    where: { status: { not: "CANCELLED" }, isInternal: false, OR: [{ closedAt: { gte: P.since } }, { createdAt: { gte: P.since }, closedAt: { gte: GOAL_CLOSING.since } }] },
+    select: { goalValue: true, closedBy: { select: { id: true, role: true, email: true } }, assignee: { select: { id: true, role: true, email: true } } },
   });
-  const isStrat = countsAsStrategist;
-  const earlier = new Map<string, number>();
-  const before = new Map<string, number>();
-  const current = new Map<string, number>();
+  const closed = new Map<string, number>();
   for (const g of goals) {
-    const key = dayKeyInTz(g.closedAt!);
-    if (key < first.weekKey) continue;
-    const who = isStrat(g.closedBy) ? g.closedBy!.id : isStrat(g.assignee) ? g.assignee!.id : null;
-    if (!who) continue;
-    const bucket = key < startWeek ? earlier : key < thisWeek ? before : current;
-    bucket.set(who, (bucket.get(who) ?? 0) + (g.goalValue ?? 1));
+    const who = countsAsStrategist(g.closedBy) ? g.closedBy!.id : countsAsStrategist(g.assignee) ? g.assignee!.id : null;
+    if (who) closed.set(who, (closed.get(who) ?? 0) + (g.goalValue ?? 1));
   }
-
-  // A fixed personal total covers the whole closing: what the person closed during the first count comes off it.
-  const fixedLeft = (p: { id: string; email: string }) => { const q = fixedOf(p.email); return q === undefined ? undefined : Math.max(0, q - (earlier.get(p.id) ?? 0)); };
-
-  // The parts of the count: one (the whole window) or two — November, due Nov 30, and the December goals that can
-  // already be worked, due on the closing date. December goals waiting to be billed are nobody's yet.
-  const parts = board.split
-    ? [
-        { owed: board.nov.owed, from: 0, weeks: Math.max(1, daysBetween(sinceKey, GOAL_CLOSING.novDueKey) / 7) },
-        { owed: board.decOpen.owed, from: 0, weeks: Math.max(1, daysBetween(sinceKey, GOAL_CLOSING.dueKey) / 7) },
-      ]
-    : [{ owed: board.owed, from: 0, weeks: Math.max(1, daysBetween(sinceKey, GOAL_CLOSING.dueKey) / 7) }];
-  const allOwed = parts.reduce((n, p) => n + p.owed, 0);
-  /** A fixed personal total, split between the parts in proportion to what each part owes. */
-  const fixedIn = (quota: number, i: number) => {
-    if (parts.length === 1 || allOwed === 0) return i === 0 ? quota : 0;
-    const first = Math.min(quota, Math.round((quota * parts[0].owed) / allOwed));
-    return i === 0 ? first : quota - first;
+  const rows = people.map((p) => {
+    const email = p.email.toLowerCase();
+    const quota = P.quotas[email];
+    const done = closed.get(p.id) ?? 0;
+    return { id: p.id, name: p.name, closed: done, due: quota === undefined ? null : { quota, closed: done, missing: Math.max(0, quota - done), isPrivate: P.privateEmails.includes(email) } };
+  });
+  // The shared number: the people whose quota anyone may see (the 132 split in four).
+  const open = rows.filter((r) => r.due && !r.due.isPrivate);
+  return {
+    people: rows.sort((a, b) => Number(!!b.due) - Number(!!a.due) || (b.due?.missing ?? 0) - (a.due?.missing ?? 0) || a.name.localeCompare(b.name, "es")),
+    shared: { quota: open.reduce((n, r) => n + r.due!.quota, 0), closed: open.reduce((n, r) => n + Math.min(r.due!.closed, r.due!.quota), 0), people: open.length },
   };
-  const quotas = people.map(fixedLeft).filter((q): q is number => q !== undefined);
-  // Someone who stopped being a strategist midway keeps what they closed in this count; only what they still lacked
-  // goes back to the pot the remaining strategists share (Esther, Nov 30 2026, about Ayax).
-  const former = FORMER_STRATEGIST_EMAILS.length ? await db.user.findMany({ where: { email: { in: FORMER_STRATEGIST_EMAILS, mode: "insensitive" }, NOT: { id: { in: people.map((p) => p.id) } } }, select: { id: true } }) : [];
-  for (const f of former) quotas.push((before.get(f.id) ?? 0) + (current.get(f.id) ?? 0));
-  // What they left unclosed in the first count was theirs alone: it is handed out too, one by one, so nothing is lost.
-  const formerFirst = former.reduce((n, f) => n + Math.max(0, first.weeklyShare * firstWeeks - (earlier.get(f.id) ?? 0)), 0);
-  const sharers = people.filter((p) => fixedOf(p.email) === undefined && !NO_CARRY_OVER.includes(p.email.toLowerCase())).sort((a, b) => a.email.localeCompare(b.email));
-  const inherited = (id: string) => { const i = sharers.findIndex((p) => p.id === id); return i < 0 || !sharers.length ? 0 : Math.floor(formerFirst / sharers.length) + (i < formerFirst % sharers.length ? 1 : 0); };
-  const shareIn = (i: number) => (others ? Math.ceil(Math.max(0, parts[i].owed - quotas.reduce((n, q) => n + fixedIn(q, i), 0)) / others) : 0);
-  /** What a person with these totals should have closed after `weeks` weeks of the count (never more than each part's total). */
-  const schedule = (totals: number[]) => (weeks: number) => parts.reduce((n, p, i) => n + Math.min(totals[i], Math.ceil(totals[i] / p.weeks) * Math.max(0, weeks - p.from)), 0);
-  /** This week's own share (without anything carried). */
-  const weekShare = (totals: number[]) => schedule(totals)(weeksDone + 1) - schedule(totals)(weeksDone);
-
-  const rows = new Map<string, StrategistDue>();
-  for (const p of people) {
-    if (NO_CARRY_OVER.includes(p.email.toLowerCase())) continue;
-    const fixed = fixedLeft(p);
-    const totals = parts.map((_, i) => (fixed === undefined ? shareIn(i) : fixedIn(fixed, i)));
-    const base = weekShare(totals);
-    const expected = schedule(totals);
-    // Fixed totals already carry their own remainder (fixedLeft), so only the shared weekly figure carries over.
-    const fromFirst = fixed === undefined ? Math.max(0, first.weeklyShare * firstWeeks - (earlier.get(p.id) ?? 0)) + inherited(p.id) : 0;
-    const carried = Math.max(0, fromFirst + expected(weeksDone) - (before.get(p.id) ?? 0));
-    const due = expected(weeksDone + 1) - expected(weeksDone) + carried;
-    const closed = current.get(p.id) ?? 0;
-    const missing = Math.max(0, due - closed);
-    rows.set(p.id, { base, carried, due, closed, missing, next: expected(weeksDone + 2) - expected(weeksDone + 1) + missing, isPrivate: fixed !== undefined });
-  }
-  // After this week there is no other one before the closing date.
-  const isLastWeek = daysBetween(thisWeek, GOAL_CLOSING.dueKey) < 7;
-  return { base: weekShare(parts.map((_, i) => shareIn(i))), strategists: others, rows, isLastWeek };
 }
