@@ -1,23 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { authorizePitches, pitchSchema, pitchSelect, serializePitch } from "@/lib/press-pitches";
+import { NEEDS_TARGET, authorizePitches, pitchPatchSchema, pitchSelect, serializePitch, serializeUpdate, updatePitch, updateSelect } from "@/lib/press-pitches";
 
 export const dynamic = "force-dynamic";
+
+/** The pitch with its whole history, newest first. */
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  const auth = await authorizePitches();
+  if (auth.error) return auth.error;
+  const row = await db.pressPitch.findUnique({ where: { id: params.id }, select: { ...pitchSelect, updates: { select: updateSelect, orderBy: { createdAt: "desc" } } } });
+  if (!row) return NextResponse.json({ error: "No existe" }, { status: 404 });
+  const { updates, ...pitch } = row;
+  return NextResponse.json({ data: { pitch: serializePitch(pitch), updates: updates.map(serializeUpdate) } });
+}
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await authorizePitches();
   if (auth.error) return auth.error;
-  const cur = await db.pressPitch.findUnique({ where: { id: params.id }, select: { id: true } });
-  if (!cur) return NextResponse.json({ error: "No existe" }, { status: 404 });
-  const parsed = pitchSchema.partial().safeParse(await req.json().catch(() => null));
+  const parsed = pitchPatchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Datos inválidos" }, { status: 400 });
-  const { force: _force, pitchedAt, followUpAt, ...rest } = parsed.data;
-  const row = await db.pressPitch.update({ where: { id: cur.id }, select: pitchSelect, data: {
-    ...rest,
-    ...(pitchedAt !== undefined ? { pitchedAt: new Date(`${pitchedAt}T12:00:00Z`) } : {}),
-    ...(followUpAt !== undefined ? { followUpAt: followUpAt ? new Date(`${followUpAt}T12:00:00Z`) : null } : {}),
-  } });
-  return NextResponse.json({ data: serializePitch(row) });
+  const { force: _force, ...d } = parsed.data;
+  if (d.contactName === null && d.outlet === null) return NextResponse.json({ error: NEEDS_TARGET }, { status: 400 });
+  const saved = await updatePitch(auth.user.id, params.id, d, { source: "MANUAL" });
+  if (!saved) return NextResponse.json({ error: "No existe" }, { status: 404 });
+  return NextResponse.json({ data: saved.pitch });
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {

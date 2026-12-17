@@ -24,7 +24,7 @@ export type ClientHeaderClient = {
 
 export type ClientTabCounts = Partial<
   Record<
-    "deliverables" | "strategy" | "notes" | "suggestions" | "agenda" | "tasks" | "campaigns" | "approvals" | "files",
+    "deliverables" | "press" | "strategy" | "notes" | "suggestions" | "agenda" | "tasks" | "campaigns" | "approvals" | "files",
     number
   >
 >;
@@ -53,6 +53,7 @@ export function ClientHeader({
   const items = [
     { href: overviewHref, label: "Overview" },
     { href: `${base}/deliverables`, label: "Deliverables", count: counts.deliverables },
+    { href: `${base}/press`, label: "Prensa", count: counts.press },
     { href: `${base}/strategy`, label: "Strategy", count: counts.strategy },
     { href: `${base}/notes`, label: "Notes", count: counts.notes },
     { href: `${base}/suggestions`, label: "Sugerencias", count: counts.suggestions },

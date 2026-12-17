@@ -1,208 +1,194 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, History, Mic, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/header";
-import { Card } from "@/components/ui/card";
-import { Table, TableWrap, Td, Th } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { Button, FormActions, FormGroup, Input, Select, Textarea } from "@/components/ui/form-field";
-import { StatTile } from "@/components/ui/stat-tile";
+import { Button, Input, Select } from "@/components/ui/form-field";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ConfirmModal, Modal } from "@/components/ui/modal";
+import { ConfirmModal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { apiErrorMessage } from "@/lib/form-helpers";
 import { shortName } from "@/lib/short-name";
-import { OVERLAP_DAYS, PITCH_STATUSES, PITCH_STATUS_LABELS, PITCH_STATUS_TONES, type Overlap, type PitchRow, type PitchStatus } from "@/lib/press-pitches-shared";
+import { OVERLAP_DAYS, PITCH_STATUSES, PITCH_STATUS_LABELS, dayText, isOpenStatus, nameKey, pitchTarget, sameOutlet, type PitchRow } from "@/lib/press-pitches-shared";
+import { PitchHistoryModal } from "./pitch-history";
+import { PitchModal } from "./pitch-modal";
+import { VoicePitchModal } from "./voice-pitch";
 
 type Option = { id: string; name: string };
-type Props = { initialPitches: PitchRow[]; clients: Option[]; publicists: Option[]; currentUserId: string; isAdmin: boolean };
-type JournalistHit = { id: string; name: string; outlet: string | null; email: string };
+type Props = { initialPitches: PitchRow[]; clients: Option[]; publicists: Option[]; currentUserId: string; isAdmin: boolean; /** Inside a client's profile: only that client. */ client?: Option };
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "UTC" }) : "");
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-async function readError(res: Response, fallback: string) { try { const d = await res.json(); return apiErrorMessage(d, fallback); } catch { return fallback; } }
+const miamiDay = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+const isDue = (p: PitchRow) => !!p.followUpAt && isOpenStatus(p.status) && p.followUpAt.slice(0, 10) <= miamiDay();
+const COLS = "lg:grid-cols-[1.2fr_1.2fr_0.7fr_0.8fr_1.5fr_1.6fr_1.2fr_auto]";
 
-export function PitchesBoard({ initialPitches, clients, publicists, currentUserId, isAdmin }: Props) {
+export function PitchesBoard({ initialPitches, clients, publicists, currentUserId, isAdmin, client }: Props) {
   const router = useRouter();
   const { toast } = useToast();
   const [pitches, setPitches] = useState(initialPitches);
   useEffect(() => setPitches(initialPitches), [initialPitches]);
   const [q, setQ] = useState("");
   const [who, setWho] = useState("");
-  const [clientF, setClientF] = useState("");
+  const [outletF, setOutletF] = useState("");
   const [statusF, setStatusF] = useState("");
+  const [when, setWhen] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [talking, setTalking] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<PitchRow | null>(null);
+  const [history, setHistory] = useState<PitchRow | null>(null);
   const [removing, setRemoving] = useState<PitchRow | null>(null);
 
-  const visible = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return pitches.filter((p) => (!who || p.pitchedBy.id === who) && (!clientF || p.client.id === clientF) && (!statusF || p.status === statusF)
-      && (!s || [p.contactName, p.outlet, p.client.name, p.pitchedBy.name, p.subject, p.notes].some((v) => v?.toLowerCase().includes(s))));
-  }, [pitches, q, who, clientF, statusF]);
+  // Coming back to the tab shows what the rest of the team registered meanwhile.
+  useEffect(() => {
+    const onShow = () => { if (document.visibilityState === "visible") router.refresh(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [router]);
 
-  const since = Date.now() - OVERLAP_DAYS * 86_400_000;
-  const recent = pitches.filter((p) => new Date(p.pitchedAt).getTime() >= since);
-  const open = pitches.filter((p) => ["PITCHED", "FOLLOW_UP", "REPLIED"].includes(p.status));
-  const dueFollowUps = pitches.filter((p) => p.followUpAt && new Date(p.followUpAt).getTime() <= Date.now() && ["PITCHED", "FOLLOW_UP", "REPLIED"].includes(p.status));
-  // Same contact pitched by two different publicists within the window: the thing this tab exists to prevent.
-  const crossed = useMemo(() => { const by = new Map<string, Set<string>>(); for (const p of recent) { const k = (p.journalistId ?? p.contactName.toLowerCase().trim()); by.set(k, (by.get(k) ?? new Set()).add(p.pitchedBy.id)); } return [...by.values()].filter((s) => s.size > 1).length; }, [recent]);
+  const outlets = useMemo(() => {
+    const by = new Map<string, string>();
+    for (const p of pitches) if (p.outlet && !by.has(nameKey(p.outlet))) by.set(nameKey(p.outlet), p.outlet);
+    return [...by.values()].sort((a, b) => a.localeCompare(b, "es"));
+  }, [pitches]);
+  const range: [string, string] = when === "custom" ? [from, to] : when === "month" ? [`${miamiDay().slice(0, 7)}-01`, ""] : when ? [miamiDay(-Number(when)), ""] : ["", ""];
+  const filtering = !!(q.trim() || who || outletF || statusF || range[0] || range[1]);
+  const needle = nameKey(q);
+  const visible = pitches.filter((p) => {
+    const d = p.pitchedAt.slice(0, 10);
+    return (!who || p.pitchedBy.id === who) && (!outletF || nameKey(p.outlet) === nameKey(outletF)) && (!range[0] || d >= range[0]) && (!range[1] || d <= range[1])
+      && (!statusF || (statusF === "DUE" ? isDue(p) : p.status === statusF))
+      && (!needle || [p.contactName, p.outlet, p.client.name, p.pitchedBy.name, p.subject, p.lastUpdate, p.nextAction, p.notes].some((v) => nameKey(v).includes(needle)));
+  });
+  const groups = useMemo(() => {
+    const by = new Map<string, { client: Option; rows: PitchRow[] }>();
+    for (const p of visible) { const g = by.get(p.client.id) ?? { client: p.client, rows: [] }; g.rows.push(p); by.set(p.client.id, g); }
+    for (const g of by.values()) g.rows.sort((a, b) => Number(isDue(b)) - Number(isDue(a)) || Number(isOpenStatus(b.status)) - Number(isOpenStatus(a.status)) || b.pitchedAt.localeCompare(a.pitchedAt));
+    return [...by.values()].sort((a, b) => a.client.name.localeCompare(b.client.name, "es"));
+  }, [visible]);
 
-  async function patch(p: PitchRow, body: Record<string, unknown>) {
-    const res = await fetch(`/api/press-pitches/${p.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    if (!res || !res.ok) { toast({ title: "No se pudo guardar", description: res ? await readError(res, "Error") : "Sin conexión", variant: "error" }); return; }
-    const data = await res.json(); setPitches((prev) => prev.map((x) => (x.id === p.id ? data.data : x))); router.refresh();
+  const put = (row: PitchRow) => {
+    setPitches((prev) => {
+      const rest = prev.filter((x) => x.id !== row.id);
+      if (client && row.client.id !== client.id) return rest;
+      return rest.length === prev.length ? [row, ...prev] : prev.map((x) => (x.id === row.id ? row : x));
+    });
+    router.refresh();
+  };
+  const drop = (id: string) => { setPitches((prev) => prev.filter((x) => x.id !== id)); router.refresh(); };
+
+  async function setStatus(p: PitchRow, status: string) {
+    const res = await fetch(`/api/press-pitches/${p.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    if (!res || !res.ok) { toast({ title: "No se pudo guardar", description: res ? apiErrorMessage(data, "Error") : "Sin conexión", variant: "error" }); return; }
+    put(data.data);
   }
   async function remove(p: PitchRow) {
     const res = await fetch(`/api/press-pitches/${p.id}`, { method: "DELETE" }).catch(() => null);
-    if (!res || !res.ok) { toast({ title: "No se pudo borrar", description: res ? await readError(res, "Error") : "Sin conexión", variant: "error" }); return false; }
-    setPitches((prev) => prev.filter((x) => x.id !== p.id)); router.refresh(); return true;
+    const data = await res?.json().catch(() => null);
+    if (!res || !res.ok) { toast({ title: "No se pudo borrar", description: res ? apiErrorMessage(data, "Error") : "Sin conexión", variant: "error" }); return; }
+    drop(p.id); setRemoving(null);
   }
+
+  const since = Date.now() - OVERLAP_DAYS * 86_400_000;
+  /** Another teammate on the same outlet for this client, or on the same person for any client. */
+  const crossed = (p: PitchRow) => pitches.filter((o) => o.id !== p.id && o.pitchedBy.id !== p.pitchedBy.id && isOpenStatus(p.status) && (
+    (o.client.id === p.client.id && isOpenStatus(o.status) && sameOutlet(o.outlet, p.outlet))
+    || (new Date(o.pitchedAt).getTime() >= since && ((!!p.journalistId && o.journalistId === p.journalistId) || (nameKey(p.contactName).includes(" ") && nameKey(o.contactName) === nameKey(p.contactName))))));
+
+  const list = (rows: PitchRow[]) => (
+    <div className="overflow-hidden rounded-2xl border border-border bg-white shadow-card">
+      <div className={`hidden gap-4 border-b border-border px-4 py-2 text-xs font-medium text-ink-muted lg:grid ${COLS}`}>
+        <span>Medio / contacto</span><span>Propuesta</span><span>Responsable</span><span>Fecha del pitch</span><span>Estatus</span><span>Última actualización</span><span>Próximo seguimiento</span><span className="w-[84px]" />
+      </div>
+      <ul className="divide-y divide-border">
+        {rows.map((p) => {
+          const others = crossed(p);
+          const due = isDue(p);
+          return (
+            <li key={p.id} className={`grid gap-x-4 gap-y-2 px-4 py-3 text-sm lg:items-start ${COLS}`}>
+              <div className="min-w-0"><p className="font-medium text-ink-primary">{p.outlet ?? p.contactName}</p>{p.outlet && p.contactName && <p className="text-xs text-ink-muted">{p.contactName}</p>}{others.length > 0 && <p className="mt-1 text-xs text-red-700">⚠ también {others.slice(0, 3).map((o) => `${shortName(o.pitchedBy.name, publicists)}${o.client.id === p.client.id ? "" : ` (${o.client.name})`}`).join(", ")}</p>}</div>
+              <div className="min-w-0 text-ink-secondary">{p.subject ?? <span className="text-ink-muted">—</span>}{p.notes && <p className="line-clamp-2 text-xs text-ink-muted" title={p.notes}>{p.notes}</p>}</div>
+              <div className="text-ink-secondary"><span className="text-xs text-ink-muted lg:hidden">Responsable: </span>{shortName(p.pitchedBy.name, publicists)}</div>
+              <div className="text-xs text-ink-secondary lg:pt-0.5"><span className="text-ink-muted lg:hidden">Fecha del pitch: </span>{p.status === "TO_CONTACT" ? "Sin contactar" : dayText(p.pitchedAt)}</div>
+              <div><Select aria-label={`Estatus de ${pitchTarget(p)}`} value={p.status} onChange={(e) => void setStatus(p, e.target.value)} className="h-8 w-full max-w-[220px] text-xs">{PITCH_STATUSES.map((s) => <option key={s} value={s}>{PITCH_STATUS_LABELS[s]}</option>)}</Select></div>
+              <div className="min-w-0 text-ink-secondary">{p.lastUpdate ? <><p className="line-clamp-3" title={p.lastUpdate}>{p.lastUpdate}</p>{p.lastUpdateAt && <p className="text-xs text-ink-muted">{new Date(p.lastUpdateAt).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "America/New_York" })}</p>}</> : <span className="hidden text-ink-muted lg:inline">—</span>}</div>
+              <div className={due ? "text-amber-700" : "text-ink-secondary"}>{p.followUpAt || p.nextAction ? <><p className={due ? "font-semibold" : ""}><span className="text-xs font-normal text-ink-muted lg:hidden">Seguimiento: </span>{dayText(p.followUpAt)}</p>{p.nextAction && <p className="text-xs">{p.nextAction}</p>}</> : <span className="hidden text-ink-muted lg:inline">—</span>}</div>
+              <div className="flex w-[84px] gap-0.5">
+                <Button size="icon-sm" variant="ghost" aria-label="Historial" title="Historial" onClick={() => setHistory(p)}><History className="h-4 w-4" /></Button>
+                <Button size="icon-sm" variant="ghost" aria-label="Editar" title="Editar" onClick={() => setEditing(p)}><Pencil className="h-4 w-4" /></Button>
+                {(isAdmin || p.pitchedBy.id === currentUserId) && <Button size="icon-sm" variant="ghost" aria-label="Borrar" title="Borrar" onClick={() => setRemoving(p)}><Trash2 className="h-4 w-4" /></Button>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+
+  const actions = (
+    <>
+      <Button variant="secondary" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setShowCreate(true)}>Escribir</Button>
+      <Button leftIcon={<Mic className="h-4 w-4" />} onClick={() => setTalking(true)}>Nota de voz</Button>
+    </>
+  );
+  const filters = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative min-w-[200px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" /><Input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" placeholder={client ? "Medio, contacto, propuesta…" : "Cliente, medio, contacto, propuesta…"} className="h-9 pl-9 text-sm" /></div>
+      <Select value={who} onChange={(e) => setWho(e.target.value)} className="h-9 w-auto text-sm" aria-label="Responsable"><option value="">Responsable&nbsp;&nbsp;</option>{publicists.map((m) => <option key={m.id} value={m.id}>{shortName(m.name, publicists)}</option>)}</Select>
+      <Select value={outletF} onChange={(e) => setOutletF(e.target.value)} className="h-9 w-auto max-w-[200px] text-sm" aria-label="Medio"><option value="">Medio</option>{outlets.map((o) => <option key={o} value={o}>{o}</option>)}</Select>
+      <Select value={statusF} onChange={(e) => setStatusF(e.target.value)} className="h-9 w-auto text-sm" aria-label="Estatus"><option value="">Estatus</option><option value="DUE">Seguimiento para hoy o vencido</option>{PITCH_STATUSES.map((s) => <option key={s} value={s}>{PITCH_STATUS_LABELS[s]}</option>)}</Select>
+      <Select value={when} onChange={(e) => setWhen(e.target.value)} className="h-9 w-auto text-sm" aria-label="Fecha"><option value="">Fecha</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option><option value="month">Este mes</option><option value="custom">Elegir fechas…</option></Select>
+      {when === "custom" && <><Input type="date" aria-label="Desde" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-auto text-sm" /><Input type="date" aria-label="Hasta" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-auto text-sm" /></>}
+      {filtering && <Button size="sm" variant="ghost" onClick={() => { setQ(""); setWho(""); setOutletF(""); setStatusF(""); setWhen(""); setFrom(""); setTo(""); }}>Quitar filtros</Button>}
+    </div>
+  );
+  const open = pitches.filter((p) => isOpenStatus(p.status)).length;
+  const due = pitches.filter(isDue).length;
 
   return (
     <>
-      <PageHeader eyebrow="Prensa" title="Pitches de prensa" subtitle="Prensa · Cliente · Publicista. Antes de pitchear, busca al contacto aquí: si alguien del equipo ya le escribió, lo ves al instante."
-        actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setShowCreate(true)}>Registrar pitch</Button>}>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Periodista, medio, cliente, tema…" className="h-9 pl-9 text-sm" /></div>
-          <Select value={who} onChange={(e) => setWho(e.target.value)} className="h-9 w-auto text-sm" aria-label="Publicista"><option value="">Todos los publicistas</option>{publicists.map((m) => <option key={m.id} value={m.id}>{shortName(m.name, publicists)}</option>)}</Select>
-          <Select value={clientF} onChange={(e) => setClientF(e.target.value)} className="h-9 w-auto text-sm" aria-label="Cliente"><option value="">Todos los clientes</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
-          <Select value={statusF} onChange={(e) => setStatusF(e.target.value)} className="h-9 w-auto text-sm" aria-label="Estado"><option value="">Todos los estados</option>{PITCH_STATUSES.map((s) => <option key={s} value={s}>{PITCH_STATUS_LABELS[s]}</option>)}</Select>
+      {client ? (
+        <div className="mb-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-ink-secondary">{summary(pitches.length, open, due)}</p><div className="flex gap-2">{actions}</div></div>
+          {pitches.length > 0 && filters}
         </div>
-      </PageHeader>
-
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label={`Pitches (últimos ${OVERLAP_DAYS} días)`} value={recent.length} icon={<Send className="h-4 w-4" />} />
-        <StatTile label="Abiertos" value={open.length} hint="pitcheados, en seguimiento o con respuesta" />
-        <StatTile label="Seguimientos vencidos" value={dueFollowUps.length} tone={dueFollowUps.length ? "warning" : "neutral"} />
-        <StatTile label="Contactos cruzados" value={crossed} hint={crossed ? "dos publicistas al mismo contacto" : "nadie se cruzó"} tone={crossed ? "danger" : "success"} icon={<AlertTriangle className="h-4 w-4" />} />
-      </div>
-
-      {visible.length === 0 ? (
-        <EmptyState icon={<Send />} title={pitches.length === 0 ? "Todavía no hay pitches registrados" : "Nada coincide con los filtros"} description="Registra cada pitch con el contacto de prensa, el cliente y quién lo hizo." action={<Button onClick={() => setShowCreate(true)}>Registrar pitch</Button>} />
       ) : (
-        <TableWrap>
-          <Table>
-            <thead><tr><Th>Prensa</Th><Th>Cliente</Th><Th>Publicista</Th><Th>Fecha</Th><Th>Estado</Th><Th>Tema / notas</Th><Th>Seguimiento</Th><Th></Th></tr></thead>
-            <tbody>
-              {visible.map((p) => {
-                const others = recent.filter((o) => o.id !== p.id && o.pitchedBy.id !== p.pitchedBy.id && ((p.journalistId && o.journalistId === p.journalistId) || o.contactName.toLowerCase().trim() === p.contactName.toLowerCase().trim()));
-                const due = p.followUpAt && new Date(p.followUpAt).getTime() <= Date.now() && ["PITCHED", "FOLLOW_UP", "REPLIED"].includes(p.status);
-                return (
-                  <tr key={p.id} className="align-top">
-                    <Td><div className="font-medium">{p.contactName}</div>{p.outlet && <div className="text-xs text-ink-muted">{p.outlet}</div>}{others.length > 0 && <div className="mt-1 text-[11px] text-red-700">⚠ también {others.map((o) => `${shortName(o.pitchedBy.name, publicists)} (${o.client.name}, ${fmt(o.pitchedAt)})`).join(", ")}</div>}</Td>
-                    <Td className="text-sm">{p.client.name}</Td>
-                    <Td className="text-sm">{shortName(p.pitchedBy.name, publicists)}</Td>
-                    <Td className="text-xs">{fmt(p.pitchedAt)}</Td>
-                    <Td><Select value={p.status} onChange={(e) => patch(p, { status: e.target.value })} className="h-8 w-auto text-xs">{PITCH_STATUSES.map((s) => <option key={s} value={s}>{PITCH_STATUS_LABELS[s]}</option>)}</Select></Td>
-                    <Td className="max-w-[260px] text-xs text-ink-secondary">{p.subject && <div className="font-medium text-ink-primary">{p.subject}</div>}{p.notes && <div className="line-clamp-2" title={p.notes}>{p.notes}</div>}</Td>
-                    <Td className={`text-xs ${due ? "font-semibold text-amber-700" : ""}`}>{fmt(p.followUpAt) || <span className="text-ink-muted">—</span>}</Td>
-                    <Td><div className="flex gap-0.5">
-                      <Button size="icon-sm" variant="ghost" aria-label="Editar" onClick={() => setEditing(p)}><Pencil className="h-4 w-4" /></Button>
-                      {(isAdmin || p.pitchedBy.id === currentUserId) && <Button size="icon-sm" variant="ghost" aria-label="Borrar" onClick={() => setRemoving(p)}><Trash2 className="h-4 w-4" /></Button>}
-                    </div></Td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </Table>
-        </TableWrap>
+        <PageHeader eyebrow="Prensa" title="Pitches de prensa" subtitle={`Por cliente. ${summary(pitches.length, open, due)}`} actions={actions}>{filters}</PageHeader>
       )}
 
-      <PitchModal open={showCreate || !!editing} onOpenChange={(o) => { if (!o) { setShowCreate(false); setEditing(null); } }} pitch={editing} clients={clients} publicists={publicists} currentUserId={currentUserId}
-        onSaved={(row, isNew) => { setPitches((prev) => (isNew ? [row, ...prev] : prev.map((x) => (x.id === row.id ? row : x)))); setShowCreate(false); setEditing(null); router.refresh(); }} />
-      <ConfirmModal open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title="Borrar pitch" description={removing ? `Se borra el pitch a ${removing.contactName} para ${removing.client.name}.` : ""} confirmLabel="Borrar" destructive onConfirm={async () => { if (removing && (await remove(removing))) setRemoving(null); }} />
+      {visible.length === 0 ? (
+        <EmptyState icon={<Send />} title={pitches.length === 0 ? (client ? `Todavía no hay pitches de ${client.name}` : "Todavía no hay pitches registrados") : "Nada coincide con los filtros"} description={pitches.length === 0 ? "Graba una nota de voz: a qué medio contactaste, qué respondió y cuándo le das seguimiento." : undefined} action={pitches.length === 0 ? <Button leftIcon={<Mic className="h-4 w-4" />} onClick={() => setTalking(true)}>Nota de voz</Button> : undefined} />
+      ) : client ? list(groups.flatMap((g) => g.rows)) : (
+        <div className="space-y-5">
+          {groups.map((g) => {
+            const shown = toggled[g.client.id] ?? (filtering || visible.length <= 40);
+            const late = g.rows.filter(isDue).length;
+            return (
+              <section key={g.client.id}>
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <button type="button" aria-expanded={shown} onClick={() => setToggled((t) => ({ ...t, [g.client.id]: !shown }))} className="flex items-center gap-1.5 text-left text-base font-semibold text-ink-primary">{shown ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}{g.client.name}</button>
+                  <span className="text-xs text-ink-muted">{g.rows.length} pitch{g.rows.length === 1 ? "" : "es"}{late ? <span className="font-medium text-amber-700"> · {late} por dar seguimiento</span> : null}</span>
+                  <Link href={`/clients/${g.client.id}/press`} className="ml-auto text-xs font-medium text-ink-secondary underline-offset-2 hover:underline">Ver en su perfil</Link>
+                </div>
+                {shown && list(g.rows)}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      <VoicePitchModal open={talking} onOpenChange={setTalking} client={client} clients={clients} onSaved={put} onRemoved={drop} onEdit={setEditing} />
+      <PitchModal open={showCreate || !!editing} onOpenChange={(o) => { if (!o) { setShowCreate(false); setEditing(null); } }} pitch={editing} client={client} clients={clients} publicists={publicists} currentUserId={currentUserId} onSaved={(row) => { put(row); setShowCreate(false); setEditing(null); }} />
+      <PitchHistoryModal pitch={history} onClose={() => setHistory(null)} />
+      <ConfirmModal open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title="Borrar pitch" description={removing ? `Se borra ${pitchTarget(removing)} para ${removing.client.name}, con todo su historial.` : ""} confirmLabel="Borrar" destructive onConfirm={async () => { if (removing) await remove(removing); }} />
     </>
   );
 }
 
-function PitchModal({ open, onOpenChange, pitch, clients, publicists, currentUserId, onSaved }: { open: boolean; onOpenChange: (o: boolean) => void; pitch: PitchRow | null; clients: Option[]; publicists: Option[]; currentUserId: string; onSaved: (row: PitchRow, isNew: boolean) => void }) {
-  const { toast } = useToast();
-  const isEdit = !!pitch;
-  const [contactName, setContactName] = useState("");
-  const [outlet, setOutlet] = useState("");
-  const [journalistId, setJournalistId] = useState<string | null>(null);
-  const [hits, setHits] = useState<JournalistHit[]>([]);
-  const [overlaps, setOverlaps] = useState<Overlap[]>([]);
-  const [saving, setSaving] = useState(false);
-  const [forceSave, setForceSave] = useState(false);
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setContactName(pitch?.contactName ?? ""); setOutlet(pitch?.outlet ?? ""); setJournalistId(pitch?.journalistId ?? null); setHits([]); setOverlaps([]); setForceSave(false);
-  }, [open, pitch]);
-
-  // Medios lookup + "did anyone already pitch them?" as you type.
-  useEffect(() => {
-    if (!open || isEdit) return;
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-    const term = contactName.trim();
-    if (term.length < 2) { setHits([]); setOverlaps([]); return; }
-    searchTimer.current = setTimeout(async () => {
-      const [j, o] = await Promise.all([
-        fetch(`/api/journalists?search=${encodeURIComponent(term)}&limit=6`).then((r) => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
-        fetch(`/api/press-pitches?contact=${encodeURIComponent(term)}${journalistId ? `&journalistId=${journalistId}` : ""}`).then((r) => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
-      ]);
-      setHits((j.data ?? []).map((x: JournalistHit) => ({ id: x.id, name: x.name, outlet: x.outlet, email: x.email })));
-      setOverlaps(o.data ?? []);
-    }, 300);
-    return () => { if (searchTimer.current) clearTimeout(searchTimer.current); };
-  }, [contactName, journalistId, open, isEdit]);
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget); const g = (k: string) => ((fd.get(k) as string | null) ?? "").trim() || null;
-    const body = { journalistId, contactName: contactName.trim(), outlet: outlet.trim() || null, clientId: g("clientId") ?? "", pitchedById: g("pitchedById") ?? currentUserId, pitchedAt: g("pitchedAt") ?? today(), status: g("status") ?? "PITCHED", subject: g("subject"), notes: g("notes"), followUpAt: g("followUpAt"), force: forceSave };
-    setSaving(true);
-    const res = await fetch(isEdit ? `/api/press-pitches/${pitch!.id}` : "/api/press-pitches", { method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    setSaving(false);
-    if (res && res.status === 409) { const d = await res.json(); setOverlaps(d.overlaps ?? []); setForceSave(true); toast({ title: "Ojo: alguien ya le pitcheó", description: "Revisa el aviso y, si aun así va, vuelve a guardar.", variant: "error" }); return; }
-    if (!res || !res.ok) { toast({ title: "No se pudo guardar", description: res ? await readError(res, "Error") : "Sin conexión", variant: "error" }); return; }
-    const data = await res.json();
-    toast({ title: isEdit ? "Pitch actualizado" : "Pitch registrado", variant: "success" }); onSaved(data.data, !isEdit);
-  }
-  const recentOverlaps = overlaps.filter((o) => new Date(o.pitchedAt).getTime() >= Date.now() - OVERLAP_DAYS * 86_400_000 && o.id !== pitch?.id);
-  const olderOverlaps = overlaps.filter((o) => !recentOverlaps.includes(o) && o.id !== pitch?.id);
-
-  return (
-    <Modal open={open} onOpenChange={onOpenChange} title={isEdit ? "Editar pitch" : "Registrar pitch"} description={isEdit ? `${pitch!.contactName} · ${pitch!.client.name}` : "Escribe el nombre del periodista: si está en Medios lo tomamos de ahí, y si alguien ya le pitcheó te avisamos antes de guardar."} size="lg">
-      <form key={pitch?.id ?? "new"} onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormGroup label="Periodista / contacto" htmlFor="pp-contact" required>
-            <div className="relative">
-              <Input id="pp-contact" value={contactName} onChange={(e) => { setContactName(e.target.value); setJournalistId(null); setForceSave(false); }} required autoFocus autoComplete="off" placeholder="Jessica Roiz" />
-              {!isEdit && hits.length > 0 && !journalistId && (
-                <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-md border border-border bg-white shadow-pop">
-                  {hits.map((h) => (
-                    <li key={h.id}><button type="button" className="flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-surface-muted" onClick={() => { setContactName(h.name); setOutlet(h.outlet ?? ""); setJournalistId(h.id); setHits([]); }}><span className="font-medium">{h.name}</span><span className="text-xs text-ink-muted">{[h.outlet, h.email].filter(Boolean).join(" · ")}</span></button></li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            {journalistId && <p className="mt-1 text-[11px] text-green-700">Vinculado a la base de Medios.</p>}
-          </FormGroup>
-          <FormGroup label="Medio" htmlFor="pp-outlet"><Input id="pp-outlet" value={outlet} onChange={(e) => setOutlet(e.target.value)} placeholder="Billboard" /></FormGroup>
-          <FormGroup label="Cliente" htmlFor="pp-client" required><Select id="pp-client" name="clientId" defaultValue={pitch?.client.id ?? ""} required><option value="">Elige…</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></FormGroup>
-          <FormGroup label="Publicista" htmlFor="pp-by"><Select id="pp-by" name="pitchedById" defaultValue={pitch?.pitchedBy.id ?? currentUserId}>{publicists.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></FormGroup>
-          <FormGroup label="Fecha del pitch" htmlFor="pp-date"><Input id="pp-date" name="pitchedAt" type="date" defaultValue={pitch ? pitch.pitchedAt.slice(0, 10) : today()} /></FormGroup>
-          <FormGroup label="Estado" htmlFor="pp-status"><Select id="pp-status" name="status" defaultValue={pitch?.status ?? "PITCHED"}>{PITCH_STATUSES.map((s) => <option key={s} value={s}>{PITCH_STATUS_LABELS[s]}</option>)}</Select></FormGroup>
-          <FormGroup label="Tema / ángulo" htmlFor="pp-subject" className="sm:col-span-2"><Input id="pp-subject" name="subject" defaultValue={pitch?.subject ?? ""} placeholder="Entrevista por lanzamiento del sencillo" /></FormGroup>
-          <FormGroup label="Seguimiento" htmlFor="pp-fu" hint="cuándo volver a escribir"><Input id="pp-fu" name="followUpAt" type="date" defaultValue={pitch?.followUpAt ? pitch.followUpAt.slice(0, 10) : ""} /></FormGroup>
-        </div>
-        <FormGroup label="Notas" htmlFor="pp-notes"><Textarea id="pp-notes" name="notes" rows={3} defaultValue={pitch?.notes ?? ""} /></FormGroup>
-        {recentOverlaps.length > 0 && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-            <p className="font-semibold">⚠ Ya le pitchearon en los últimos {OVERLAP_DAYS} días:</p>
-            <ul className="mt-1 list-disc pl-5 text-xs">{recentOverlaps.map((o) => <li key={o.id}><strong>{o.pitchedBy}</strong> para {o.client} el {fmt(o.pitchedAt)} · <Badge tone={PITCH_STATUS_TONES[o.status as PitchStatus] ?? "neutral"}>{PITCH_STATUS_LABELS[o.status as PitchStatus] ?? o.status}</Badge></li>)}</ul>
-            {forceSave && <p className="mt-1 text-xs">Si aun así va (por ejemplo, ya lo hablaste con quien le escribió), vuelve a pulsar Registrar.</p>}
-          </div>
-        )}
-        {olderOverlaps.length > 0 && <p className="text-xs text-ink-muted">Pitches anteriores a este contacto: {olderOverlaps.slice(0, 4).map((o) => `${o.pitchedBy} · ${o.client} · ${fmt(o.pitchedAt)}`).join(" | ")}</p>}
-        <FormActions><Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancelar</Button><Button type="submit" disabled={saving}>{saving ? "Guardando…" : isEdit ? "Guardar" : forceSave ? "Registrar de todos modos" : "Registrar"}</Button></FormActions>
-      </form>
-    </Modal>
-  );
+function summary(total: number, open: number, due: number) {
+  return [`${total} pitch${total === 1 ? "" : "es"}`, `${open} abierto${open === 1 ? "" : "s"}`, due ? `${due} por dar seguimiento` : null].filter(Boolean).join(" · ");
 }

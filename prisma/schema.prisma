@@ -178,6 +178,7 @@ model User {
   ownerItemsCreated     OwnerItem[]                @relation("OwnerItemCreator")
   ownerItemUpdates      OwnerItemUpdate[]          @relation("OwnerItemUpdateAuthor")
   pressPitches          PressPitch[]               @relation("PressPitchPublicist")
+  pressPitchUpdates     PressPitchUpdate[]         @relation("PressPitchUpdateAuthor")
   reminders             Reminder[]                 @relation("ReminderCreator")
   notifications         Notification[]             @relation("UserNotifications")
   assignedPriorities    WeeklyPriority[]           @relation("PriorityAssignee")
@@ -906,31 +907,60 @@ model Journalist {
 // ─── PRESS PITCHES (Prensa · Cliente · Publicista: who pitched whom, so the team never doubles up) ──
 
 model PressPitch {
-  id           String      @id @default(cuid())
+  id           String             @id @default(cuid())
   /// The press contact. Linked to Medios when it exists there; otherwise the free-text name/outlet below.
   journalistId String?
-  journalist   Journalist? @relation(fields: [journalistId], references: [id], onDelete: SetNull)
-  contactName  String
+  journalist   Journalist?        @relation(fields: [journalistId], references: [id], onDelete: SetNull)
+  /// Person or role ("Productora"); the contact or the outlet must be there, not necessarily both.
+  contactName  String?
   outlet       String?
   clientId     String
-  client       Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client       Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
   /// The publicist who pitched (Esther, Pao, Vero…).
   pitchedById  String
-  pitchedBy    User        @relation("PressPitchPublicist", fields: [pitchedById], references: [id])
-  pitchedAt    DateTime    @default(now())
-  /// PITCHED | FOLLOW_UP | REPLIED | CONFIRMED | DECLINED | NO_RESPONSE
-  status       String      @default("PITCHED")
-  subject      String? // what was pitched (the story / the angle)
+  pitchedBy    User               @relation("PressPitchPublicist", fields: [pitchedById], references: [id])
+  pitchedAt    DateTime           @default(now())
+  /// TO_CONTACT | PITCHED | FOLLOW_UP | NEGOTIATING | CONFIRMED | DECLINED (lib/press-pitches-shared)
+  status       String             @default("PITCHED")
+  subject      String? // what was pitched (interview, topic, opportunity)
   notes        String?
+  /// Latest answer of the outlet or progress, and when it was written. Older ones are in `updates`.
+  lastUpdate   String?
+  lastUpdateAt DateTime?
   followUpAt   DateTime?
+  /// What has to be done on followUpAt.
+  nextAction   String?
+  updates      PressPitchUpdate[]
   createdById  String
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
 
   @@index([journalistId, pitchedAt])
   @@index([clientId, pitchedAt])
   @@index([pitchedById, pitchedAt])
   @@map("press_pitches")
+}
+
+/// History of a pitch (Esther, Dec 17 2026): every change, who made it and, when it was dictated, the words.
+model PressPitchUpdate {
+  id         String     @id @default(cuid())
+  pitchId    String
+  pitch      PressPitch @relation(fields: [pitchId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?      @relation("PressPitchUpdateAuthor", fields: [userId], references: [id], onDelete: SetNull)
+  /// CREATED | UPDATED
+  kind       String     @default("UPDATED")
+  /// MANUAL | VOICE
+  source     String     @default("MANUAL")
+  /// The progress in words (what became the pitch's lastUpdate).
+  note       String?
+  transcript String?
+  /// [{ field, from, to }] with stored values; `from` is what undo puts back.
+  changes    Json       @default("[]")
+  createdAt  DateTime   @default(now())
+
+  @@index([pitchId, createdAt])
+  @@map("press_pitch_updates")
 }
 
 // ─── EVENT LOGISTICS (Latin Grammys…): per event, which clients are approved and their PR / travel logistics ──
