@@ -5,7 +5,7 @@ import { canManageProspects } from "@/lib/permissions";
 import { prospectSelect, prospectTeam } from "@/lib/prospects";
 import { ProspectsClient } from "@/components/prospects/prospects-client";
 
-export const metadata = { title: "Wish list de clientes" };
+export const metadata = { title: "Clientes que queremos firmar" };
 export const dynamic = "force-dynamic";
 
 /** Clients the agency wants to sign, and who looks for or closes each one. Strategists only. */

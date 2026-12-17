@@ -122,8 +122,8 @@ export function ProspectsClient({ prospects, team, meId }: { prospects: Prospect
   return (
     <>
       <PageHeader
-        title="Wish list de clientes"
-        subtitle={`Prospectos que queremos firmar y quién los busca o los cierra. Solo para estrategas.${openTotal ? ` ${openTotal} abierto${openTotal === 1 ? "" : "s"}.` : ""}`}
+        title="Clientes que queremos firmar"
+        subtitle={`Quién busca y quién cierra a cada uno. Solo para estrategas.${openTotal ? ` ${openTotal} abierto${openTotal === 1 ? "" : "s"}.` : ""}`}
         actions={<Button onClick={() => setForm("new")} leftIcon={<Plus className="h-4 w-4" />}>Agregar prospecto</Button>}
       />
 

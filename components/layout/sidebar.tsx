@@ -60,7 +60,7 @@ const navGroups: NavGroup[] = [
       { href: "/events", label: "Calendario de eventos", icon: <CalendarRange />, roles: ["SUPER_ADMIN", "STRATEGIST"] },
       { href: "/social", label: "Redes sociales", icon: <Megaphone />, roles: ["SUPER_ADMIN", "STRATEGIST"] },
       { href: "/clients", label: "Clients", icon: <Users />, roles: ["SUPER_ADMIN", "STRATEGIST"] },
-      { href: "/prospectos", label: "Wish list de clientes", icon: <Target />, roles: ["SUPER_ADMIN", "STRATEGIST"] },
+      { href: "/prospectos", label: "Clientes que queremos firmar", icon: <Target />, roles: ["SUPER_ADMIN", "STRATEGIST"] },
       { href: "/runners", label: "Runners", icon: <CalendarDays />, roles: ["SUPER_ADMIN", "STRATEGIST"] },
     ],
   },
