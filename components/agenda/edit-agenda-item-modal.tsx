@@ -6,6 +6,8 @@ import { Modal } from "@/components/ui/modal";
 import { Button, Input, Select, Textarea, FormGroup, FormActions } from "@/components/ui/form-field";
 import { useToast } from "@/components/ui/toast";
 import { apiErrorMessage } from "@/lib/form-helpers";
+import type { VoiceNoteRef } from "@/lib/voice-note-limits";
+import { VoiceNoteField, useVoiceNote } from "@/components/runners/voice-note";
 
 export type EditableAgendaItem = {
   id: string;
@@ -19,6 +21,7 @@ export type EditableAgendaItem = {
   status: string;
   notes: string | null;
   internalNotes?: string | null;
+  voiceNote?: VoiceNoteRef | null;
   runner: { id: string; name: string } | null;
   /** Names of the other clients at the same event (edits can propagate to them). */
   coClients?: string[];
@@ -60,6 +63,7 @@ export function EditAgendaItemModal({
   const router = useRouter();
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
+  const voice = useVoiceNote(item.voiceNote);
   const onlyRunners = runners.filter((r) => !r.role || r.role === "RUNNER");
   const team = runners.filter((r) => r.role && r.role !== "RUNNER");
 
@@ -87,6 +91,8 @@ export function EditAgendaItemModal({
     if (runnerId !== (item.runner?.id ?? "")) body.runnerId = runnerId || null;
     if (f.get("applyToEvent") === "on") body.applyToEvent = true;
     try {
+      const voiceNoteId = await voice.save();
+      if (voiceNoteId !== undefined) body.voiceNoteId = voiceNoteId;
       const res = await fetch(clientId ? `/api/clients/${clientId}/agenda/${item.id}` : `/api/runner-assignments/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -101,8 +107,8 @@ export function EditAgendaItemModal({
       if (typeof data?.warning === "string") toast({ title: `Ojo: ${data.warning}`, variant: "default", duration: 10000 });
       onOpenChange(false);
       router.refresh();
-    } catch {
-      toast({ title: "No se pudo guardar la pauta", variant: "error" });
+    } catch (err) {
+      toast({ title: "No se pudo guardar la pauta", description: err instanceof Error ? err.message : undefined, variant: "error" });
     } finally {
       setSaving(false);
     }
@@ -165,12 +171,13 @@ export function EditAgendaItemModal({
         <FormGroup label="Notas para el cliente (salen en su portal y en su agenda)" htmlFor="ea-notes">
           <Textarea id="ea-notes" name="notes" rows={2} defaultValue={item.notes ?? ""} />
         </FormGroup>
+        <VoiceNoteField note={voice} />
         {!!item.coClients?.length && (
-          <label className="flex items-start gap-2 rounded-md bg-surface-2 px-3 py-2 text-sm text-ink-secondary"><input type="checkbox" name="applyToEvent" defaultChecked className="mt-1" /> <span>Aplicar fecha, hora, lugar y runner también a los otros {item.coClients.length} clientes de este evento ({item.coClients.join(", ")}). El estado y las notas son solo de esta pauta.</span></label>
+          <label className="flex items-start gap-2 rounded-md bg-surface-2 px-3 py-2 text-sm text-ink-secondary"><input type="checkbox" name="applyToEvent" defaultChecked className="mt-1" /> <span>Aplicar fecha, hora, lugar y runner también a los otros {item.coClients.length} clientes de este evento ({item.coClients.join(", ")}). El estado, las notas y la nota de voz son solo de esta pauta.</span></label>
         )}
         <FormActions>
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button type="submit" loading={saving}>Guardar</Button>
+          <Button type="submit" loading={saving} disabled={voice.recording}>Guardar</Button>
         </FormActions>
       </form>
     </Modal>

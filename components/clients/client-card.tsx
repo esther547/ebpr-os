@@ -9,6 +9,8 @@ export type ClientCardData = {
   status: string;
   industry: string | null;
   onboardingStatus: string | null;
+  /** Active client with no About for the runner yet. */
+  missingAbout?: boolean;
   counts: { deliverables: number; campaigns: number; contracts: number };
 };
 
@@ -47,6 +49,8 @@ export function ClientCard({ client }: { client: ClientCardData }) {
             Onboarding: <span className="font-medium text-ink-secondary">{humanize(client.onboardingStatus)}</span>
           </p>
         )}
+
+        {client.missingAbout && <p className="mb-3 text-xs text-amber-800">Falta el About para el runner</p>}
 
         <div className="flex items-center gap-4 border-t border-border pt-3 text-xs text-ink-muted">
           <span>

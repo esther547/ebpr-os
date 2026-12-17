@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
+import { canManageRunners } from "@/lib/permissions";
 import { db } from "@/lib/db";
+import { dropVoiceNoteIfUnused, voiceNoteExists } from "@/lib/voice-notes";
 import { notifyClientPautaChanges, notifyClientPautaRemoved } from "@/lib/client-notify";
 import { queueRescheduleTodo } from "@/lib/reschedule-todo";
 import { siblingsOf } from "@/lib/event-groups";
@@ -35,6 +37,8 @@ const patchSchema = z.object({
   itemType: z.string().optional(),
   notes: z.string().optional(),
   internalNotes: z.string().nullable().optional(),
+  /** New recording for the runner, or null to take it off. */
+  voiceNoteId: z.string().min(1).nullable().optional(),
   accompanistCount: z.number().int().min(0).optional(),
   monthNumber: z.number().int().min(1).optional().nullable(),
   /** Service period (null = pending review). Changing the event date never changes it. */
@@ -64,6 +68,7 @@ export async function PATCH(
   { params }: { params: Promise<{ clientId: string; itemId: string }> }
 ) {
   const user = await requireUser();
+  if (!canManageRunners(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const { clientId, itemId } = await params;
 
   const existing = await db.runnerAssignment.findFirst({
@@ -89,7 +94,9 @@ export async function PATCH(
   }
 
   const d = parsed.data;
+  if (!(await voiceNoteExists(d.voiceNoteId))) return NextResponse.json({ error: "No se encontró la nota de voz; grábala otra vez" }, { status: 400 });
   const updateData: Record<string, unknown> = {};
+  if (d.voiceNoteId !== undefined) updateData.voiceNoteId = d.voiceNoteId;
 
   if (d.runnerId !== undefined) {
     updateData.runnerId = d.runnerId || null;
@@ -149,6 +156,7 @@ export async function PATCH(
     d.eventDate !== undefined || d.eventTime !== undefined || d.arrivalTime !== undefined;
 
   await db.runnerAssignment.update({ where: { id: itemId }, data: updateData });
+  if (d.voiceNoteId !== undefined && d.voiceNoteId !== existing.voiceNoteId) await dropVoiceNoteIfUnused(existing.voiceNoteId);
   if (d.applyToEvent) {
     const shared: Record<string, unknown> = {};
     for (const k of ["runnerId", "autoAssigned", "assignedAt", "eventDate", "weekOf", "arrivalTime", "eventTime", "eventName", "venueName", "venueAddress", "location"]) if (k in updateData) shared[k] = (updateData as Record<string, unknown>)[k];
@@ -217,6 +225,7 @@ export async function DELETE(
   { params }: { params: Promise<{ clientId: string; itemId: string }> }
 ) {
   const user = await requireUser();
+  if (!canManageRunners(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const { clientId, itemId } = await params;
 
   const existing = await db.runnerAssignment.findFirst({

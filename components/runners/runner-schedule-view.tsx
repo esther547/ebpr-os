@@ -9,6 +9,7 @@ import { Badge, statusTone, humanize } from "@/components/ui/badge";
 import { Button } from "@/components/ui/form-field";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import type { VoiceNoteRef } from "@/lib/voice-note-limits";
 import { groupByEvent, memberLines, memberTime, timesDiffer } from "./event-grouping";
 
 type Runner = { id: string; name: string; avatar: string | null };
@@ -31,6 +32,9 @@ export type ScheduleAssignment = {
   itemType?: string | null;
   notes?: string | null;
   internalNotes?: string | null;
+  voiceNote?: VoiceNoteRef | null;
+  /** "Cómo presentarlo": the client's About for the runner. */
+  clientAbout?: string | null;
   status: string;
   autoAssigned: boolean;
   runner: { id: string; name: string; avatar: string | null } | null;

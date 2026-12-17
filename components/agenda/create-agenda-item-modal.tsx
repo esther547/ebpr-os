@@ -7,6 +7,8 @@ import { Button, Input, Select, Textarea, FormGroup, FormActions } from "@/compo
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { Plus } from "lucide-react";
+import { VoiceNoteField, useVoiceNote } from "@/components/runners/voice-note";
+import { MissingAboutHint } from "@/components/clients/missing-about-hint";
 
 const ITEM_TYPES = ["TV", "Podcast", "Red Carpet", "Event", "Interview", "Photoshoot", "Radio", "Digital", "Press", "Award Show"];
 
@@ -17,7 +19,9 @@ interface Props {
   runners: { id: string; name: string; role?: string }[];
   deliverables: { id: string; title: string }[];
   /** Clients to choose from when `clientId` is not fixed. "Sin cliente" = agency event. */
-  clients?: { id: string; name: string }[];
+  clients?: { id: string; name: string; missingAbout?: boolean }[];
+  /** The fixed client has no About for the runner yet. */
+  missingAbout?: boolean;
   /** Button label (default "Add Item"). */
   label?: string;
   /** Pre-filled date "yyyy-MM-dd". */
@@ -27,12 +31,13 @@ interface Props {
 }
 
 /** "+ Add Item" button for the agenda page, with its creation modal. */
-export function AgendaAddItemButton({ clientId: fixedClientId, clientStatus = "ACTIVE", runners, deliverables, clients, label = "Add Item", defaultDate, periodId }: Props) {
+export function AgendaAddItemButton({ clientId: fixedClientId, clientStatus = "ACTIVE", runners, deliverables, clients, label = "Add Item", defaultDate, periodId, missingAbout = false }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pickedClient, setPickedClient] = useState("");
   const { toast } = useToast();
+  const voice = useVoiceNote();
   const clientId = fixedClientId ?? (pickedClient || null);
   const paused = clientStatus === "PAUSED" || clientStatus === "CHURNED";
 
@@ -74,11 +79,12 @@ export function AgendaAddItemButton({ clientId: fixedClientId, clientStatus = "A
     };
 
     try {
+      const voiceNoteId = await voice.save();
       // With a client → its agenda (creates the goal too). Without one → agency event on the schedule.
       const res = await fetch(clientId ? `/api/clients/${clientId}/agenda` : "/api/runner-assignments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, voiceNoteId }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -104,8 +110,9 @@ export function AgendaAddItemButton({ clientId: fixedClientId, clientStatus = "A
       }
       toast({ title: typeof data?.siblings === "number" && data.siblings > 0 ? `Evento agendado para ${data.siblings + 1} clientes` : "Agenda item added", description: Array.isArray(data?.siblingWarnings) && data.siblingWarnings.length ? data.siblingWarnings.join(" · ") : undefined, variant: "success" });
       setOpen(false);
-    } catch {
-      toast({ title: "Network error", description: "Could not reach the server", variant: "error" });
+      voice.reset();
+    } catch (err) {
+      toast({ title: "No se pudo agendar", description: err instanceof Error ? err.message : undefined, variant: "error" });
       setLoading(false);
     }
   }
@@ -121,7 +128,7 @@ export function AgendaAddItemButton({ clientId: fixedClientId, clientStatus = "A
         {label}
       </Button>
 
-      <Modal open={open} onOpenChange={setOpen} title={fixedClientId ? "Add Agenda Item" : "Agregar evento al horario"} description={fixedClientId ? "Schedule an appearance and assign a runner" : "Un evento de estos días: de un cliente (queda en su agenda y cuenta como meta) o de la agencia."} size="lg">
+      <Modal open={open} onOpenChange={(o) => { setOpen(o); if (!o) voice.reset(); }} title={fixedClientId ? "Add Agenda Item" : "Agregar evento al horario"} description={fixedClientId ? "Schedule an appearance and assign a runner" : "Un evento de estos días: de un cliente (queda en su agenda y cuenta como meta) o de la agencia."} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
           {!fixedClientId && clients && (
             <FormGroup label="Cliente" htmlFor="ag-client" hint="opcional">
@@ -254,11 +261,14 @@ export function AgendaAddItemButton({ clientId: fixedClientId, clientStatus = "A
             <Textarea id="ag-notes" name="notes" rows={2} placeholder="Link de la publicación, descripción…" />
           </FormGroup>
 
+          <VoiceNoteField note={voice} />
+          {clientId && (fixedClientId ? missingAbout : clients?.find((c) => c.id === clientId)?.missingAbout) && <MissingAboutHint clientId={clientId} />}
+
           <FormActions>
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+            <Button type="button" variant="secondary" onClick={() => { setOpen(false); voice.reset(); }}>
               Cancel
             </Button>
-            <Button type="submit" loading={loading} disabled={runners.length === 0}>
+            <Button type="submit" loading={loading} disabled={runners.length === 0 || voice.recording}>
               Add Item
             </Button>
           </FormActions>

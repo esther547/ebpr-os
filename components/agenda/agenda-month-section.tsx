@@ -13,6 +13,7 @@ import { Button, Textarea, FormGroup, FormActions } from "@/components/ui/form-f
 import { useToast } from "@/components/ui/toast";
 import { apiErrorMessage } from "@/lib/form-helpers";
 import { EditAgendaItemModal } from "./edit-agenda-item-modal";
+import { clock, type VoiceNoteRef } from "@/lib/voice-note-limits";
 
 type AgendaItem = {
   id: string;
@@ -28,6 +29,7 @@ type AgendaItem = {
   status: string;
   notes: string | null;
   internalNotes?: string | null;
+  voiceNote?: VoiceNoteRef | null;
   runner: { id: string; name: string } | null;
   /** Service-period data (lib/service-periods.ts). */
   unitState?: "scheduled" | "closed_pending" | "executed" | "cancelled" | "no_show";
@@ -268,6 +270,9 @@ function AgendaItemRow({ item, seq, seqLabel, clientId, runners, periods, patchC
           {item.eventName && item.notes && <p className="text-2xs text-ink-muted">{item.notes}</p>}
           {item.internalNotes && (
             <p className="text-2xs text-amber-800" title="Notas internas · el cliente nunca las ve">🔒 {item.internalNotes}</p>
+          )}
+          {item.voiceNote && (
+            <p className="text-2xs text-ink-muted" title="Instrucciones para el runner: se escuchan en «Editar»">Nota de voz · {clock(item.voiceNote.seconds)}</p>
           )}
           {(item.accompanistCount ?? 0) > 0 && (
             <p className="text-2xs text-ink-muted">Acompañante +{item.accompanistCount}</p>

@@ -10,6 +10,7 @@ import { DeliverablePacingBar } from "@/components/deliverables/pacing-bar";
 import { formatDate } from "@/lib/utils";
 import { currentCycle, cycleLabel } from "@/lib/cycles";
 import { ClientHeader } from "@/components/clients/client-header";
+import { RunnerAboutCard } from "@/components/clients/runner-about-card";
 import { AgendaContacts } from "@/components/clients/agenda-contacts";
 import { availabilityNowFor, toWindow } from "@/lib/client-availability";
 import { ClientAvailability } from "@/components/clients/client-availability";
@@ -179,6 +180,8 @@ export default async function ClientPage({ params }: Props) {
 
         {/* Right column */}
         <div className="space-y-6">
+          <RunnerAboutCard clientId={client.id} about={client.runnerAbout} canEdit={canManageClients(user)} />
+
           <Card padding="lg">
             <CardHeader title="Client Info" />
             <dl className="space-y-3 text-sm">

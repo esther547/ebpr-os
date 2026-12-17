@@ -10,6 +10,7 @@ import { siblingsOf } from "@/lib/event-groups";
 import { mergeInternalNotes, splitClientNotes } from "@/lib/client-safe-notes";
 import { isEmailConfigured, sendEmail } from "@/lib/email";
 import { COMPANION_ROLES } from "@/lib/companions";
+import { dropVoiceNoteIfUnused, voiceNoteExists } from "@/lib/voice-notes";
 import { reassignAfterTimeChange } from "@/lib/runner-assign";
 import { notifyRunnerOfChanges, notifyRunnersOpenActivity, snapshotSelect } from "@/lib/runner-notify";
 import { buildRunnerInvite } from "@/lib/runner-calendar";
@@ -37,6 +38,8 @@ const updateSchema = z.object({
   itemType: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
   internalNotes: z.string().nullable().optional(),
+  /** New recording for the runner, or null to take it off. */
+  voiceNoteId: z.string().min(1).nullable().optional(),
   status: z.enum(["SCHEDULED", "CONFIRMED", "COMPLETED", "CANCELLED"]).optional(),
   cancelLastMinute: z.boolean().optional(),
   /** Also apply runner / date / time / place changes to the other clients' pautas of the same event. */
@@ -78,7 +81,9 @@ async function handleUpdate(req: NextRequest, { params }: Params) {
   }
 
   const d = parsed.data;
+  if (!(await voiceNoteExists(d.voiceNoteId))) return NextResponse.json({ error: "No se encontró la nota de voz; grábala otra vez" }, { status: 400 });
   const data: Record<string, unknown> = {};
+  if (d.voiceNoteId !== undefined) data.voiceNoteId = d.voiceNoteId;
   if (d.cancelLastMinute !== undefined) { data.cancelLastMinute = d.cancelLastMinute; if (d.cancelLastMinute) data.status = "CANCELLED"; }
 
   if (d.runnerId !== undefined) {
@@ -131,6 +136,7 @@ async function handleUpdate(req: NextRequest, { params }: Params) {
   }
 
   await db.runnerAssignment.update({ where: { id: params.id }, data });
+  if (d.voiceNoteId !== undefined && d.voiceNoteId !== existing.voiceNoteId) await dropVoiceNoteIfUnused(existing.voiceNoteId);
   let eventSiblings = 0;
   if (d.applyToEvent) {
     const shared: Record<string, unknown> = {};
@@ -186,6 +192,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  // Internal notes and contacts travel with the row: the team and the runners only.
+  if (!canManageRunners(user) && user.role !== "RUNNER") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const assignment = await db.runnerAssignment.findUnique({
     where: { id: params.id },

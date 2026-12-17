@@ -17,6 +17,7 @@ import { RunnerScheduleClient } from "@/components/runners/runner-schedule-clien
 import { OpenPautas, type OpenPauta } from "@/components/runners/open-pautas";
 import { CalendarSyncCard } from "@/components/runners/calendar-sync-card";
 import { APP_URL } from "@/lib/runner-notify";
+import { voiceNoteSelect } from "@/lib/voice-notes";
 import { companionWhere } from "@/lib/companions";
 import { weekStartKey } from "@/components/runners/miami-time";
 import {
@@ -47,18 +48,19 @@ export default async function RunnerPortalPage({ searchParams }: { searchParams?
     where: { eventDate: { gte: tzMidnight(weekStartDay), lt: tzMidnight(addDaysKey(weekStartDay, 7)) }, status: { not: "CANCELLED" } },
     select: {
       id: true, runnerId: true, clientId: true, eventName: true, eventDate: true, location: true, venueName: true, venueAddress: true,
-      arrivalTime: true, eventTime: true, itemType: true, notes: true, internalNotes: true, status: true, autoAssigned: true, eventGroupId: true,
+      arrivalTime: true, eventTime: true, itemType: true, notes: true, internalNotes: true, voiceNote: voiceNoteSelect, status: true, autoAssigned: true, eventGroupId: true,
       runner: { select: { id: true, name: true, avatar: true } },
       createdBy: { select: { name: true, email: true, phone: true } },
     },
     orderBy: { eventDate: "asc" },
   });
   const weekClientIds = Array.from(new Set(weekRows.map((r) => r.clientId).filter((id): id is string => !!id)));
-  const weekClientNames = new Map((weekClientIds.length ? await db.client.findMany({ where: { id: { in: weekClientIds } }, select: { id: true, name: true } }) : []).map((c) => [c.id, c.name]));
+  const weekClients = new Map((weekClientIds.length ? await db.client.findMany({ where: { id: { in: weekClientIds } }, select: { id: true, name: true, runnerAbout: true } }) : []).map((c) => [c.id, c]));
   const weekAssignments = attachEventGroups(weekRows.map(({ clientId, createdBy, ...a }) => ({
     ...a,
     scheduledBy: createdBy ? { name: createdBy.name, email: createdBy.email, phone: createdBy.phone } : null,
-    clientName: clientId ? weekClientNames.get(clientId) ?? null : null,
+    clientName: clientId ? weekClients.get(clientId)?.name ?? null : null,
+    clientAbout: clientId ? weekClients.get(clientId)?.runnerAbout ?? null : null,
     eventDate: a.eventDate.toISOString(),
     arrivalTime: a.arrivalTime ? a.arrivalTime.toISOString() : null,
     eventTime: a.eventTime ? a.eventTime.toISOString() : null,

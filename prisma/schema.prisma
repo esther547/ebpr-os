@@ -168,6 +168,7 @@ model User {
   pressReleases         PressRelease[]             @relation("PressReleaseCreator")
   outreachSends         OutreachSend[]             @relation("OutreachSender")
   scheduledPautas       RunnerAssignment[]         @relation("RunnerAssignmentCreator")
+  pautaVoiceNotes       PautaVoiceNote[]           @relation("PautaVoiceNoteCreator")
   createdGoals          Deliverable[]              @relation("DeliverableCreator")
   campaignSuggestions   CampaignSuggestion[]       @relation("CampaignSuggestionCreator")
   ownerItemsHandled     OwnerItem[]                @relation("OwnerItemHandler")
@@ -249,6 +250,8 @@ model Client {
   // Hidden from the client directory and the client pickers (Esther, Dec 4 2026, the duplicate "Linda Paola Ortiz":
   // "esconder, luego vemos"). Nothing is deleted: the record, its contract and its contacts stay and open by direct link.
   isHidden          Boolean         @default(false)
+  // About for the runner (Esther, Dec 17 2026): who the client is and how to introduce them. Shown on every pauta of theirs.
+  runnerAbout       String?
   // What the team should close next for this client ("metas de septiembre" note)
   focusNote         String?
   // Encargado/a (Esther, Nov 30 2026): the strategist who answers for this client; agenda conflict warnings go to them.
@@ -590,6 +593,10 @@ model RunnerAssignment {
   location      String? // city/country (short)
   notes         String? // CLIENT-VISIBLE: portal agenda + Google Doc agenda (filtered by lib/client-safe-notes)
   internalNotes String? // team + runner only (contacts, logistics, post-event notes). NEVER shown to clients.
+  /// Spoken instructions for the runner (Esther, Dec 17 2026, max 1:30). Team + runner only, NEVER shown to clients.
+  /// Pautas of several clients at one event can share the same recording.
+  voiceNoteId   String?
+  voiceNote     PautaVoiceNote?  @relation(fields: [voiceNoteId], references: [id], onDelete: SetNull)
   status        AssignmentStatus @default(SCHEDULED)
   weekOf        DateTime // Monday of the week
 
@@ -641,7 +648,23 @@ model RunnerAssignment {
   updatedAt DateTime @updatedAt
 
   @@index([eventGroupId])
+  @@index([voiceNoteId])
   @@map("runner_assignments")
+}
+
+/// The recording itself, kept in the database and served only by /api/voice-notes/[id] to the team and the runners:
+/// the files bucket hands out public links and these can carry contacts. Never select `data` in a list query.
+model PautaVoiceNote {
+  id          String             @id @default(cuid())
+  data        Bytes
+  mimeType    String
+  seconds     Int
+  createdById String?
+  createdBy   User?              @relation("PautaVoiceNoteCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime           @default(now())
+  pautas      RunnerAssignment[]
+
+  @@map("pauta_voice_notes")
 }
 
 // Per-date override. Wins over the weekly pattern for that specific date.

@@ -18,6 +18,8 @@ const updateClientSchema = z.object({
   closingNote: z.string().max(200).nullable().optional(),
   closingHold: z.boolean().optional(),
   focusNote: z.string().max(300).nullable().optional(),
+  /** About for the runner: who the client is and how to introduce them. */
+  runnerAbout: z.string().trim().max(1500).nullable().optional().transform((v) => (v === "" ? null : v)),
   /** Encargado/a: the strategist who answers for the client (gets the agenda conflict warnings). */
   leadId: z.string().min(1).nullable().optional(),
   agendaDocUrl: z.string().url().nullable().optional().or(z.literal("").transform(() => null)),

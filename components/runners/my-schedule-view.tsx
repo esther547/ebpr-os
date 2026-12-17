@@ -12,6 +12,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
 import { addDaysKey, formatDayKey, formatInTz, isDateOnly } from "@/components/runners/miami-time";
 import { groupByEvent, memberLines } from "./event-grouping";
+import { RunnerBriefing } from "./runner-briefing";
+import type { VoiceNoteRef } from "@/lib/voice-note-limits";
 
 export type ScheduleItem = {
   id: string;
@@ -27,6 +29,9 @@ export type ScheduleItem = {
   location: string | null;
   notes: string | null;
   internalNotes: string | null;
+  voiceNote?: VoiceNoteRef | null;
+  /** "Cómo presentarlo": the client's About. */
+  clientAbout?: string | null;
   status: string;
   accompanistCount: number;
   /** Display name only — runners never receive client IDs. */
@@ -250,6 +255,7 @@ export function MyScheduleView({
                           </p>
                         )}
 
+                        <RunnerBriefing members={members} className="mt-3" />
                         {(a.internalNotes || a.notes) && (
                           <div className="mt-3 flex items-start gap-2 rounded-lg bg-surface-1 p-3 text-xs text-ink-secondary">
                             <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-muted" />

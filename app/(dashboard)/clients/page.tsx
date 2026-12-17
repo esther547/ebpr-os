@@ -40,6 +40,7 @@ export default async function ClientsPage() {
   });
 
   const activeClients = clients.filter((c) => c.status === ClientStatus.ACTIVE);
+  const missingAbout = activeClients.filter((c) => !c.runnerAbout).length;
   const prospectClients = clients.filter((c) => c.status === ClientStatus.PROSPECT);
 
   const cards = clients.map((c) => ({
@@ -48,6 +49,7 @@ export default async function ClientsPage() {
     status: c.status as string,
     industry: c.industry,
     onboardingStatus: c.onboarding?.status ?? null,
+    missingAbout: c.status === ClientStatus.ACTIVE && !c.runnerAbout,
     counts: {
       deliverables: c._count.deliverables,
       campaigns: c._count.campaigns,
@@ -60,7 +62,7 @@ export default async function ClientsPage() {
       <PageHeader
         eyebrow="Roster"
         title="Clients"
-        subtitle={`${activeClients.length} active · ${prospectClients.length} prospects`}
+        subtitle={`${activeClients.length} active · ${prospectClients.length} prospects${missingAbout ? ` · ${missingAbout} sin About para el runner` : ""}`}
         actions={
           <Button asChild>
             <Link href="/clients/new">

@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { CalendarDays } from "lucide-react";
 import { periodBoard } from "@/lib/service-periods";
+import { voiceNoteSelect } from "@/lib/voice-notes";
 
 type Props = { params: { clientId: string } };
 
@@ -22,7 +23,7 @@ export default async function AgendaPage({ params }: Props) {
 
   const client = await db.client.findUnique({
     where: { id: params.clientId },
-    select: { id: true, name: true, status: true, monthlyTarget: true, industry: true, cycleDay: true, goalsOwed: true, focusNote: true, agendaDocUrl: true },
+    select: { id: true, name: true, status: true, monthlyTarget: true, industry: true, cycleDay: true, goalsOwed: true, focusNote: true, agendaDocUrl: true, runnerAbout: true },
   });
   if (!client) notFound();
   const availabilityNow = await availabilityNowFor(client.id);
@@ -32,6 +33,7 @@ export default async function AgendaPage({ params }: Props) {
     orderBy: [{ eventDate: "asc" }],
     include: {
       runner: { select: { id: true, name: true } },
+      voiceNote: voiceNoteSelect,
     },
   });
   // Each pauta is listed under its goal's REPORT month (the month the goal was closed).
@@ -66,6 +68,9 @@ export default async function AgendaPage({ params }: Props) {
     accompanistCount: item.accompanistCount,
     status: item.status,
     notes: item.notes,
+    // The edit form sends this field back: without it, saving would erase the contacts.
+    internalNotes: item.internalNotes,
+    voiceNote: item.voiceNote,
     agendaSequence: item.agendaSequence,
     monthNumber: item.monthNumber,
     createdAt: item.createdAt,
@@ -117,6 +122,7 @@ export default async function AgendaPage({ params }: Props) {
               clientStatus={client.status}
               runners={runners}
               deliverables={linkableDeliverables}
+              missingAbout={!client.runnerAbout}
             />
           </>
         }

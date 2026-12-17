@@ -5,6 +5,7 @@ import { mergeInternalNotes, splitClientNotes } from "@/lib/client-safe-notes";
 import { requireUser } from "@/lib/auth";
 import { canManageRunners } from "@/lib/permissions";
 import { miamiWeekOf } from "@/app/api/deliverables/_lib/agenda-sync";
+import { voiceNoteExists } from "@/lib/voice-notes";
 import { notifyRunnerAssigned, notifyRunnersOpenActivity } from "@/lib/runner-notify";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ const schema = z.object({
   itemType: z.string().optional(),
   notes: z.string().optional(),
   internalNotes: z.string().optional(),
+  voiceNoteId: z.string().min(1).nullable().optional(),
   accompanistCount: z.number().int().min(0).optional().default(0),
   status: z.enum(["SCHEDULED", "CONFIRMED", "COMPLETED", "CANCELLED"]).optional().default("SCHEDULED"),
 });
@@ -34,6 +36,7 @@ export async function POST(req: NextRequest) {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Datos inválidos" }, { status: 400 });
   const d = parsed.data;
+  if (!(await voiceNoteExists(d.voiceNoteId))) return NextResponse.json({ error: "No se encontró la nota de voz; grábala otra vez" }, { status: 400 });
   const [y, m, day] = d.eventDate.split("-").map(Number);
   const eventDate = new Date(Date.UTC(y, m - 1, day, 12));
   if (d.runnerId) {
@@ -58,6 +61,7 @@ export async function POST(req: NextRequest) {
       itemType: d.itemType || null,
       notes: split.client,
       internalNotes: mergeInternalNotes(d.internalNotes, split.internal),
+      voiceNoteId: d.voiceNoteId ?? null,
       accompanistCount: d.accompanistCount,
       status: d.status,
     },

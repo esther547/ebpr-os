@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { Button, Input, Select, Textarea, FormGroup, FormActions } from "@/components/ui/form-field";
 import { useToast } from "@/components/ui/toast";
+import { VoiceNoteField, useVoiceNote } from "./voice-note";
+import { MissingAboutHint } from "@/components/clients/missing-about-hint";
 
 interface Props {
   open: boolean;
@@ -12,7 +14,7 @@ interface Props {
   /** Fixed client (e.g. when opened from a client's agenda page). */
   clientId?: string;
   /** Selectable clients (e.g. when opened from the runner schedule). */
-  clients?: { id: string; name: string }[];
+  clients?: { id: string; name: string; missingAbout?: boolean }[];
   runners: { id: string; name: string; role?: string }[];
 }
 
@@ -25,10 +27,13 @@ function localToIso(date: string, time: string): string {
   return new Date(`${date}T${time}:00`).toISOString();
 }
 
-export function CreateAssignmentModal({ open, onOpenChange, clientId, clients = [], runners }: Props) {
+export function CreateAssignmentModal({ open, onOpenChange: setOpen, clientId, clients = [], runners }: Props) {
   const router = useRouter();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [picked, setPicked] = useState("");
+  const voice = useVoiceNote();
+  const onOpenChange = (o: boolean) => { if (!o) { voice.reset(); setPicked(""); } setOpen(o); };
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -64,10 +69,11 @@ export function CreateAssignmentModal({ open, onOpenChange, clientId, clients = 
     };
 
     try {
+      const voiceNoteId = await voice.save();
       const res = await fetch(`/api/clients/${targetClientId}/agenda`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, voiceNoteId }),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -89,8 +95,8 @@ export function CreateAssignmentModal({ open, onOpenChange, clientId, clients = 
       } else {
         toast({ title: "Assignment scheduled", variant: "success" });
       }
-    } catch {
-      toast({ title: "Network error — please try again", variant: "error" });
+    } catch (err) {
+      toast({ title: "No se pudo agendar", description: err instanceof Error ? err.message : undefined, variant: "error" });
       setLoading(false);
     }
   }
@@ -106,7 +112,7 @@ export function CreateAssignmentModal({ open, onOpenChange, clientId, clients = 
       <form onSubmit={handleSubmit} className="space-y-4">
         {!clientId && (
           <FormGroup label="Client" htmlFor="ra-client" required>
-            <Select id="ra-client" name="clientId" required>
+            <Select id="ra-client" name="clientId" required value={picked} onChange={(e) => setPicked(e.target.value)}>
               <option value="">Select client...</option>
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -189,11 +195,14 @@ export function CreateAssignmentModal({ open, onOpenChange, clientId, clients = 
           <Textarea id="ra-notes" name="notes" rows={2} />
         </FormGroup>
 
+        <VoiceNoteField note={voice} />
+        {picked && clients.find((c) => c.id === picked)?.missingAbout && <MissingAboutHint clientId={picked} />}
+
         <FormActions>
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="submit" loading={loading}>
+          <Button type="submit" loading={loading} disabled={voice.recording}>
             Schedule Assignment
           </Button>
         </FormActions>

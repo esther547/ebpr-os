@@ -7,6 +7,7 @@
  */
 import { db } from "@/lib/db";
 import { isEmailConfigured, sendEmail } from "@/lib/email";
+import { clock } from "@/lib/voice-note-limits";
 import { buildRunnerInvite, type RunnerInvite } from "@/lib/runner-calendar";
 
 export const APP_URL = "https://os.ebpublicrelations.com";
@@ -25,12 +26,15 @@ export type AssignmentSnapshot = {
   status: string;
   notes: string | null;
   internalNotes: string | null;
+  voiceNoteId: string | null;
+  voiceNote?: { seconds: number } | null;
   createdBy?: { name: string; email: string; phone: string | null } | null;
 };
 
 export const snapshotSelect = {
   id: true, runnerId: true, clientId: true, eventName: true, eventDate: true, arrivalTime: true, eventTime: true,
   venueName: true, venueAddress: true, location: true, status: true, notes: true, internalNotes: true,
+  voiceNoteId: true, voiceNote: { select: { seconds: true } },
   createdBy: { select: { name: true, email: true, phone: true } },
 } as const;
 
@@ -59,6 +63,7 @@ export function describeChanges(before: AssignmentSnapshot, after: AssignmentSna
   if ((before.location ?? "") !== (after.location ?? "") && (before.venueName ?? "") === (after.venueName ?? "")) out.push(`Ubicación: ${before.location || "—"} → ${after.location || "—"}`);
   if (before.status !== after.status) out.push(`Estado: ${STATUS_ES[before.status] ?? before.status} → ${STATUS_ES[after.status] ?? after.status}`);
   if ((before.internalNotes ?? "") !== (after.internalNotes ?? "")) out.push(`Notas internas: ${after.internalNotes || "—"}`);
+  if (before.voiceNoteId !== after.voiceNoteId) out.push(after.voiceNoteId ? `Nota de voz nueva (${clock(after.voiceNote?.seconds ?? 0)}): escúchala en tu agenda` : "Se quitó la nota de voz");
   return out;
 }
 
@@ -68,7 +73,13 @@ async function clientName(clientId: string | null): Promise<string> {
   return c?.name ?? "";
 }
 
-function detailsHtml(a: AssignmentSnapshot, client: string): string {
+/** "Cómo presentarlo": the client's About, for the emails a runner gets. */
+async function clientAbout(clientId: string | null): Promise<string> {
+  if (!clientId) return "";
+  return (await db.client.findUnique({ where: { id: clientId }, select: { runnerAbout: true } }))?.runnerAbout ?? "";
+}
+
+function detailsHtml(a: AssignmentSnapshot, client: string, about = ""): string {
   const rows: [string, string][] = [
     ["Cliente", client],
     ["Actividad", a.eventName],
@@ -77,6 +88,8 @@ function detailsHtml(a: AssignmentSnapshot, client: string): string {
     ["Llegada", fmtTime(a.arrivalTime)],
     ["Lugar", [a.venueName, a.venueAddress].filter(Boolean).join(" · ") || a.location || "—"],
     ...(a.internalNotes ? ([["Notas internas", a.internalNotes]] as [string, string][]) : []),
+    ...(a.voiceNoteId ? ([["Nota de voz", `${clock(a.voiceNote?.seconds ?? 0)} de instrucciones: escúchala en tu agenda`]] as [string, string][]) : []),
+    ...(about ? ([["Cómo presentarlo", about]] as [string, string][]) : []),
     ...(a.createdBy ? ([["¿Dudas? Agendó", `${a.createdBy.name} · ${[a.createdBy.phone, a.createdBy.email].filter(Boolean).join(" · ")}`]] as [string, string][]) : []),
   ];
   return `<table cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse">${rows
@@ -127,7 +140,7 @@ export async function notifyRunnerAssigned(assignmentId: string): Promise<void> 
   const link = `/runner-portal?assignment=${a.id}`;
   const title = `Nueva pauta: ${a.eventName}`;
   const message = `${client ? client + " · " : ""}${fmtDay(a.eventDate)}${a.eventTime ? ` · ${fmtTime(a.eventTime)}` : ""}`;
-  const html = wrap("Te asignaron una pauta", `<p style="font-size:14px;margin:0 0 16px">Quedaste como runner de esta actividad:</p>${detailsHtml(a, client)}`, `${APP_URL}${link}`);
+  const html = wrap("Te asignaron una pauta", `<p style="font-size:14px;margin:0 0 16px">Quedaste como runner de esta actividad:</p>${detailsHtml(a, client, await clientAbout(a.clientId))}`, `${APP_URL}${link}`);
   // Team members acting as runner get it straight in their Google Calendar (the email carries the invitation).
   const invite = await buildRunnerInvite(a.runnerId, a, "REQUEST").catch(() => null);
   await sendToRunner(a.runnerId, `Te asignaron: ${a.eventName}${client ? ` (${client})` : ""} · ${fmtDay(a.eventDate)}`, title, message, html, link, invite);
@@ -158,7 +171,7 @@ export async function notifyRunnerOfChanges(before: AssignmentSnapshot, actorNam
     cancelled ? "Pauta cancelada" : "Cambio en una pauta tuya",
     `<p style="font-size:14px;margin:0 0 12px">${actorName ? `${esc(actorName)} actualizó` : "Se actualizó"} <strong>${esc(after.eventName)}</strong>${client ? ` (${esc(client)})` : ""}. Esto es lo que cambió:</p>
      <ul style="font-size:14px;margin:0 0 18px;padding-left:18px">${changes.map((c) => `<li style="margin-bottom:4px">${esc(c)}</li>`).join("")}</ul>
-     <p style="font-size:13px;color:#6b7280;margin:0 0 10px">Cómo queda ahora:</p>${detailsHtml(after, client)}`,
+     <p style="font-size:13px;color:#6b7280;margin:0 0 10px">Cómo queda ahora:</p>${detailsHtml(after, client, await clientAbout(after.clientId))}`,
     `${APP_URL}${link}`
   );
   // Same calendar entry, new version (or its cancellation).
@@ -222,7 +235,7 @@ export async function notifyRunnersOpenActivity(assignmentId: string): Promise<n
   const message = `${client ? client + " · " : ""}${fmtDay(a.eventDate)}${a.eventTime ? ` · ${fmtTime(a.eventTime)}` : ""}. Si puedes tomarla, avisa al equipo.`;
   await db.notification.createMany({ data: runners.map((r) => ({ userId: r.id, type: "runner_open_activity", title, message, link })) }).catch(() => undefined);
   if (isEmailConfigured()) {
-    const html = wrap("Nueva pauta que necesita runner", `<p style="font-size:14px;margin:0 0 16px">Entró una actividad y todavía no tiene runner. Si te queda bien, responde a este correo o avísale a Esther / al equipo.</p>${detailsHtml(a, client)}`, `${APP_URL}${link}`);
+    const html = wrap("Nueva pauta que necesita runner", `<p style="font-size:14px;margin:0 0 16px">Entró una actividad y todavía no tiene runner. Si te queda bien, responde a este correo o avísale a Esther / al equipo.</p>${detailsHtml(a, client, await clientAbout(a.clientId))}`, `${APP_URL}${link}`);
     await sendEmail({ to: runners.map((r) => r.email), subject: `Pauta sin runner: ${a.eventName}${client ? ` (${client})` : ""} · ${fmtDay(a.eventDate)}`, html, text: `${title}\n${message}\n${APP_URL}${link}` }).catch(() => undefined);
   }
   return runners.length;

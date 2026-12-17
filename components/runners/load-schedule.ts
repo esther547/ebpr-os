@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { dayKeyInTz } from "./miami-time";
 import type { ScheduleItem } from "./my-schedule-view";
+import { voiceNoteSelect } from "@/lib/voice-notes";
 import { attachEventGroups } from "@/lib/event-groups";
 
 /**
@@ -32,6 +33,7 @@ export async function loadScheduleItems(
       location: true,
       notes: true,
       internalNotes: true,
+      voiceNote: voiceNoteSelect,
       status: true,
       accompanistCount: true,
       clientId: true,
@@ -47,10 +49,10 @@ export async function loadScheduleItems(
   const clients = clientIds.length
     ? await db.client.findMany({
         where: { id: { in: clientIds } },
-        select: { id: true, name: true },
+        select: { id: true, name: true, runnerAbout: true },
       })
     : [];
-  const clientName = new Map(clients.map((c) => [c.id, c.name]));
+  const clientById = new Map(clients.map((c) => [c.id, c]));
 
   return attachEventGroups(rows.map((r) => ({
     id: r.id,
@@ -66,9 +68,11 @@ export async function loadScheduleItems(
     location: r.location,
     notes: r.notes,
     internalNotes: r.internalNotes,
+    voiceNote: r.voiceNote,
     status: r.status,
     accompanistCount: r.accompanistCount,
-    clientName: r.clientId ? clientName.get(r.clientId) ?? null : null,
+    clientName: r.clientId ? clientById.get(r.clientId)?.name ?? null : null,
+    clientAbout: r.clientId ? clientById.get(r.clientId)?.runnerAbout ?? null : null,
     runner: r.runner,
     scheduledBy: r.createdBy ? { name: r.createdBy.name, email: r.createdBy.email, phone: r.createdBy.phone } : null,
   })));

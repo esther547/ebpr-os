@@ -8,6 +8,7 @@ import { formatDayKey, formatInTz, isDateOnly } from "@/components/runners/miami
 import { googleCalendarUrl } from "@/lib/calendar-links";
 import type { ScheduleAssignment } from "./runner-schedule-view";
 import { memberTime, timesDiffer } from "./event-grouping";
+import { RunnerBriefing } from "./runner-briefing";
 
 const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
@@ -100,6 +101,8 @@ export function PautaDetailModal({ pauta, members, onClose, onEdit, onDelete }: 
               </ul>
             </div>
           )}
+
+          <RunnerBriefing members={group ?? [p]} />
 
           {internalNotes && (
             <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-sm">

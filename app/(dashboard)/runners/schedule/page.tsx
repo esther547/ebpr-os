@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { canViewRunnerSchedule } from "@/lib/permissions";
 import { db } from "@/lib/db";
+import { voiceNoteSelect } from "@/lib/voice-notes";
 import { companionWhere } from "@/lib/companions";
 import { RunnerScheduleClient } from "@/components/runners/runner-schedule-client";
 import { attachEventGroups, linkEventGroups } from "@/lib/event-groups";
@@ -65,6 +66,7 @@ export default async function RunnerSchedulePage({
       itemType: true,
       notes: true,
       internalNotes: true,
+      voiceNote: voiceNoteSelect,
       status: true,
       autoAssigned: true,
       eventGroupId: true,
@@ -83,17 +85,18 @@ export default async function RunnerSchedulePage({
   });
 
   const clientIds = Array.from(new Set([...rows, ...openRows].map((r) => r.clientId).filter((id): id is string => !!id)));
-  const clientNames = new Map(
+  const clientInfo = new Map(
     (clientIds.length
-      ? await db.client.findMany({ where: { id: { in: clientIds } }, select: { id: true, name: true } })
+      ? await db.client.findMany({ where: { id: { in: clientIds } }, select: { id: true, name: true, runnerAbout: true } })
       : []
-    ).map((c) => [c.id, c.name])
+    ).map((c) => [c.id, c])
   );
 
   const toAssignment = ({ clientId, createdBy, ...a }: (typeof rows)[number]) => ({
     ...a,
     scheduledBy: createdBy ? { name: createdBy.name, email: createdBy.email, phone: createdBy.phone } : null,
-    clientName: clientId ? clientNames.get(clientId) ?? null : null,
+    clientName: clientId ? clientInfo.get(clientId)?.name ?? null : null,
+    clientAbout: clientId ? clientInfo.get(clientId)?.runnerAbout ?? null : null,
     eventDate: a.eventDate.toISOString(),
     arrivalTime: a.arrivalTime ? a.arrivalTime.toISOString() : null,
     eventTime: a.eventTime ? a.eventTime.toISOString() : null,
@@ -108,11 +111,11 @@ export default async function RunnerSchedulePage({
     orderBy: { name: "asc" },
   });
 
-  const clients = await db.client.findMany({
+  const clients = (await db.client.findMany({
     where: { status: { in: ["ACTIVE", "PROSPECT"] } },
-    select: { id: true, name: true },
+    select: { id: true, name: true, runnerAbout: true },
     orderBy: { name: "asc" },
-  });
+  })).map(({ runnerAbout, ...c }) => ({ ...c, missingAbout: !runnerAbout }));
 
   const nextWeekKey = addDaysKey(currentWeekKey, 7);
 

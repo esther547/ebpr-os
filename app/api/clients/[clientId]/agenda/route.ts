@@ -14,6 +14,7 @@ import { startOfWeek, startOfDay, endOfDay } from "date-fns";
 import { checkClientDate } from "@/lib/client-availability";
 import { ensureGoalForAgendaItem } from "@/lib/agenda-goal";
 import { warnClientConflicts } from "@/lib/client-conflicts";
+import { voiceNoteExists } from "@/lib/voice-notes";
 
 const agendaItemSchema = z.object({
   /** Period chosen by hand ("Agregar actividad" inside a Mes card); otherwise placed by date. */
@@ -33,6 +34,8 @@ const agendaItemSchema = z.object({
   itemType: z.string().optional(),
   notes: z.string().optional(),
   internalNotes: z.string().optional(),
+  /** Recording uploaded first to /api/voice-notes: spoken instructions for the runner. */
+  voiceNoteId: z.string().min(1).nullable().optional(),
   accompanistCount: z.number().int().min(0).optional().default(0),
   monthNumber: z.number().int().min(1).optional().nullable(),
   agendaSequence: z.number().int().min(1).optional().nullable(),
@@ -55,11 +58,14 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ clientId: string }> }
 ) {
+  let viewer;
   try {
-    await requireUser();
+    viewer = await requireUser();
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // The rows carry internal notes (contacts): the team only.
+  if (!canManageRunners(viewer)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const { clientId } = await params;
 
   const { searchParams } = new URL(req.url);
@@ -133,6 +139,7 @@ export async function POST(
   }
 
   const data = parsed.data;
+  if (!(await voiceNoteExists(data.voiceNoteId))) return NextResponse.json({ error: "No se encontró la nota de voz; grábala otra vez" }, { status: 400 });
   const dateStr = data.eventDate || data.date;
   if (!dateStr) {
     return NextResponse.json({ error: "Event date is required" }, { status: 400 });
@@ -219,6 +226,7 @@ export async function POST(
         itemType: data.itemType,
         notes: clientNotes,
         internalNotes,
+        voiceNoteId: data.voiceNoteId ?? null,
         accompanistCount: data.accompanistCount,
         monthNumber: data.monthNumber ?? null,
         agendaSequence: data.agendaSequence ?? null,
@@ -274,7 +282,7 @@ export async function POST(
       if (!other || other.status === "PAUSED" || other.status === "CHURNED") { siblingWarnings.push(`${other?.name ?? otherId}: cliente pausado, no se agendó`); continue; }
       const av = await checkClientDate(otherId, eventDate);
       if (av.blocked) { siblingWarnings.push(`${other.name}: ${av.warning}`); continue; }
-      const sib = await db.runnerAssignment.create({ data: { eventGroupId, noGoal: data.noGoal, createdById: user.id, clientId: otherId, runnerId: runner?.id ?? null, assignedAt: runner ? new Date() : null, eventDate, eventName, weekOf, location: data.location, arrivalTime: data.arrivalTime ? new Date(data.arrivalTime) : null, eventTime: data.eventTime ? new Date(data.eventTime) : null, venueName: data.venueName, venueAddress: data.venueAddress, itemType: data.itemType, notes: clientNotes, internalNotes, accompanistCount: data.accompanistCount, status: data.status } });
+      const sib = await db.runnerAssignment.create({ data: { eventGroupId, noGoal: data.noGoal, createdById: user.id, clientId: otherId, runnerId: runner?.id ?? null, assignedAt: runner ? new Date() : null, eventDate, eventName, weekOf, location: data.location, arrivalTime: data.arrivalTime ? new Date(data.arrivalTime) : null, eventTime: data.eventTime ? new Date(data.eventTime) : null, venueName: data.venueName, venueAddress: data.venueAddress, itemType: data.itemType, notes: clientNotes, internalNotes, voiceNoteId: data.voiceNoteId ?? null, accompanistCount: data.accompanistCount, status: data.status } });
       siblings++;
       try { if (sib.status !== "CANCELLED" && !data.noGoal) await ensureGoalForAgendaItem(sib.id, { id: user.id, role: user.role }); } catch (err) { console.error("goal for sibling:", err); }
       try { await notifyClientNewPauta(sib.id).catch(() => undefined); if (sib.runnerId) await notifyRunnerAssigned(sib.id); } catch (err) { console.error("sibling notification:", err); }

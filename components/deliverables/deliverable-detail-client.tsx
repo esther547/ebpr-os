@@ -15,6 +15,7 @@ import {
   DropdownMenuDots,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
+import { VoiceNoteField, useVoiceNote } from "@/components/runners/voice-note";
 import { useToast } from "@/components/ui/toast";
 import { UserPlus, MapPin, Clock, MessageSquare, Trash2 } from "lucide-react";
 import { CloseGoalModal, type CloseGoalValues } from "./close-goal-modal";
@@ -712,6 +713,7 @@ function AssignRunnerModal({
   const router = useRouter();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const voice = useVoiceNote();
 
   // Combine the date + "HH:mm" in the browser's timezone and send an absolute instant,
   // so the time shown later is the one that was typed regardless of server timezone.
@@ -746,10 +748,11 @@ function AssignRunnerModal({
     };
 
     try {
+      const voiceNoteId = await voice.save();
       const res = await fetch(`/api/clients/${deliverable.clientId}/agenda`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, voiceNoteId }),
       });
       const data = await res.json().catch(() => ({}));
 
@@ -775,11 +778,12 @@ function AssignRunnerModal({
         router.refresh();
         return;
       }
+      voice.reset();
       onOpenChange(false);
       toast({ title: "Runner assigned", variant: "success" });
       router.refresh();
-    } catch {
-      toast({ title: "Network error", description: "Could not reach the server", variant: "error" });
+    } catch (err) {
+      toast({ title: "Could not assign the runner", description: err instanceof Error ? err.message : undefined, variant: "error" });
       setLoading(false);
     }
   }
@@ -787,7 +791,7 @@ function AssignRunnerModal({
   return (
     <Modal
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => { if (!o) voice.reset(); onOpenChange(o); }}
       title="Assign Runner"
       description={`${deliverable.title} — ${deliverable.client.name}`}
     >
@@ -844,11 +848,13 @@ function AssignRunnerModal({
           <Textarea id="ar-notes" name="notes" rows={2} placeholder="Logistics details..." />
         </FormGroup>
 
+        <VoiceNoteField note={voice} />
+
         <FormActions>
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="secondary" onClick={() => { voice.reset(); onOpenChange(false); }}>
             Cancel
           </Button>
-          <Button type="submit" loading={loading}>
+          <Button type="submit" loading={loading} disabled={voice.recording}>
             Assign Runner
           </Button>
         </FormActions>

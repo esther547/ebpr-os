@@ -70,7 +70,7 @@ export async function notifyClientNewPauta(assignmentId: string): Promise<number
 export async function notifyClientPautaChanges(before: AssignmentSnapshot): Promise<number> {
   const after = await snapshotAssignment(before.id);
   if (!after) return 0;
-  const changes = describeChanges(before, after).filter((c) => !c.startsWith("Notas internas"));
+  const changes = describeChanges(before, after).filter((c) => !/^(Notas internas|Nota de voz|Se quitó la nota de voz)/.test(c));
   if (!changes.length) return 0;
   const r = await recipients(after.clientId);
   if (!r || !r.to.length || !isEmailConfigured()) return 0;

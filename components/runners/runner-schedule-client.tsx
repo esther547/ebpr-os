@@ -21,7 +21,7 @@ import { CalendarClock, Plus } from "lucide-react";
 interface Props {
   assignments: ScheduleAssignment[];
   runners: { id: string; name: string; avatar: string | null; role?: string }[];
-  clients: { id: string; name: string }[];
+  clients: { id: string; name: string; missingAbout?: boolean }[];
   /** Monday of the displayed week, "yyyy-MM-dd" (Miami). */
   weekStartKey: string;
   /** Monday of the current week, "yyyy-MM-dd" (Miami). */
@@ -171,6 +171,7 @@ export function RunnerScheduleClient({
             status: editTarget.status,
             notes: editTarget.notes ?? null,
             internalNotes: editTarget.internalNotes ?? null,
+            voiceNote: editTarget.voiceNote ?? null,
             runner: editTarget.runner ? { id: editTarget.runner.id, name: editTarget.runner.name } : null,
             coClients: editTarget.coClients,
           }}
