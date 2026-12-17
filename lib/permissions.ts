@@ -23,6 +23,10 @@ export const canManageClients = (u: SessionUser) =>
 export const canViewClients = (u: SessionUser) =>
   u.role === UserRole.SUPER_ADMIN || u.role === UserRole.STRATEGIST;
 
+/** Wish list of prospective clients: strategists (and Esther) only. */
+export const canManageProspects = (u: SessionUser) =>
+  u.role === UserRole.SUPER_ADMIN || u.role === UserRole.STRATEGIST;
+
 export const canManageContracts = (u: SessionUser) =>
   u.role === UserRole.SUPER_ADMIN || u.role === UserRole.LEGAL;
 
